@@ -67,13 +67,14 @@ export const createRazorpayOrder = async (
         email: bookingDetails.customerEmail || 'customer@example.com',
         contact: bookingDetails.customerPhone || '9999999999'
       },
-    theme: {
-      color: '#e11d48'
-    },
-    modal: {
-      ondismiss: () => {
-        console.log('Payment cancelled');
-        onError();
+      theme: {
+        color: '#e11d48'
+      },
+      modal: {
+        ondismiss: () => {
+          console.log('Payment cancelled');
+          onError();
+        }
       }
     };
 
