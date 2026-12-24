@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
+import { zodResolver } from "@/lib/zodResolver";
 import { toast } from "sonner";
 import { Calendar, Clock } from "lucide-react";
 import { format } from "date-fns";
@@ -51,7 +51,7 @@ const showtimeSchema = z.object({
   theaterId: z.string().min(1, "Theater is required"),
   screen: z.string().min(1, "Screen number is required"),
   date: z.date({
-    required_error: "Date is required",
+    error: "Date is required",
   }),
   time: z.string().min(1, "Time is required"),
   seatsAvailable: z.string().min(1, "Available seats is required"),
