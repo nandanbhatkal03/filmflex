@@ -34,7 +34,7 @@ import {
 import ShowtimeDialog from "@/components/admin/dialogs/ShowtimeDialog";
 import DeleteConfirmationDialog from "@/components/admin/dialogs/DeleteConfirmationDialog";
 import { ShowtimeFormData } from "@/components/admin/forms/ShowtimeForm";
-import { adminShowtimesAPI } from "@/utils/api";
+import { adminShowtimesAPI, apiErrorMessage } from "@/utils/api";
 import { format, parseISO } from "date-fns";
 
 interface Showtime {
@@ -53,7 +53,7 @@ interface Showtime {
   time: string;
   availableSeats: number;
   totalSeats: number;
-  price: string;
+  price: number;
   status: "scheduled" | "ongoing" | "completed" | "cancelled";
   createdAt: string;
   updatedAt: string;
@@ -131,65 +131,45 @@ const ManageShowtimes: React.FC = () => {
     showtime.theaterId?.name?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const toPayload = (data: ShowtimeFormData) => ({
+    movieId: data.movieId,
+    theaterId: data.theaterId,
+    screen: data.screen,
+    // Local calendar date; toISOString() would shift it to UTC and can change the day
+    date: format(data.date, 'yyyy-MM-dd'),
+    time: data.time,
+    totalSeats: parseInt(data.seatsTotal, 10),
+    price: Number(data.price),
+    status: data.status,
+  });
+
+  const reload = async () => setShowtimes(await adminShowtimesAPI.getAll());
+
   const handleAddShowtime = async (data: ShowtimeFormData) => {
     try {
       setIsSubmitting(true);
-
-      const showtimeData = {
-        movieId: data.movieId,
-        theaterId: data.theaterId,
-        screen: data.screen,
-        date: data.date instanceof Date ? data.date.toISOString().split('T')[0] : data.date,
-        time: data.time,
-        availableSeats: parseInt(data.seatsAvailable),
-        totalSeats: parseInt(data.seatsTotal),
-        price: "₹350", // Default price
-        status: data.status
-      };
-
-      await adminShowtimesAPI.create(showtimeData);
-
-      const updatedShowtimes = await adminShowtimesAPI.getAll();
-      setShowtimes(updatedShowtimes);
-
+      await adminShowtimesAPI.create(toPayload(data));
+      await reload();
       setIsAddDialogOpen(false);
-      toast.success("Showtime added successfully!");
+      toast.success("Showtime added");
     } catch (error) {
-      console.error("Error adding showtime:", error);
-      toast.error("Failed to add showtime");
+      toast.error(`Could not add showtime: ${apiErrorMessage(error)}`);
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleEditShowtime = async (data: ShowtimeFormData) => {
+    if (!selectedShowtime) return;
     try {
       setIsSubmitting(true);
-
-      if (selectedShowtime) {
-        const showtimeData = {
-          movieId: data.movieId,
-          theaterId: data.theaterId,
-          screen: data.screen,
-          date: data.date instanceof Date ? data.date.toISOString().split('T')[0] : data.date,
-          time: data.time,
-          availableSeats: parseInt(data.seatsAvailable),
-          totalSeats: parseInt(data.seatsTotal),
-          status: data.status
-        };
-
-        await adminShowtimesAPI.update(selectedShowtime._id, showtimeData);
-
-        const updatedShowtimes = await adminShowtimesAPI.getAll();
-        setShowtimes(updatedShowtimes);
-
-        setIsEditDialogOpen(false);
-        setSelectedShowtime(null);
-        toast.success("Showtime updated successfully!");
-      }
+      await adminShowtimesAPI.update(selectedShowtime._id, toPayload(data));
+      await reload();
+      setIsEditDialogOpen(false);
+      setSelectedShowtime(null);
+      toast.success("Showtime updated");
     } catch (error) {
-      console.error("Error updating showtime:", error);
-      toast.error("Failed to update showtime");
+      toast.error(`Could not update showtime: ${apiErrorMessage(error)}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -201,17 +181,14 @@ const ManageShowtimes: React.FC = () => {
 
       if (selectedShowtime) {
         await adminShowtimesAPI.delete(selectedShowtime._id);
-
-        const updatedShowtimes = await adminShowtimesAPI.getAll();
-        setShowtimes(updatedShowtimes);
+        await reload();
 
         setIsDeleteDialogOpen(false);
         setSelectedShowtime(null);
         toast.success("Showtime deleted successfully!");
       }
     } catch (error) {
-      console.error("Error deleting showtime:", error);
-      toast.error("Failed to delete showtime");
+      toast.error(`Could not delete showtime: ${apiErrorMessage(error)}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -278,6 +255,7 @@ const ManageShowtimes: React.FC = () => {
                   <TableHead>Theater</TableHead>
                   <TableHead>Screen</TableHead>
                   <TableHead>Date & Time</TableHead>
+                  <TableHead>Price</TableHead>
                   <TableHead>Seats</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
@@ -322,6 +300,7 @@ const ManageShowtimes: React.FC = () => {
                         </div>
                       </div>
                     </TableCell>
+                    <TableCell>₹{showtime.price?.toLocaleString('en-IN')}</TableCell>
                     <TableCell>
                       {showtime.availableSeats} / {showtime.totalSeats}
                       <div className="w-full bg-filmflex-secondary/30 h-1 mt-1 rounded-full overflow-hidden">
@@ -396,9 +375,9 @@ const ManageShowtimes: React.FC = () => {
             movieId: selectedShowtime.movieId._id,
             theaterId: selectedShowtime.theaterId._id,
             screen: selectedShowtime.screen,
-            date: new Date(selectedShowtime.date),
+            date: parseISO(selectedShowtime.date),
             time: selectedShowtime.time,
-            seatsAvailable: selectedShowtime.availableSeats.toString(),
+            price: String(selectedShowtime.price),
             seatsTotal: selectedShowtime.totalSeats.toString(),
             status: selectedShowtime.status,
           }}
