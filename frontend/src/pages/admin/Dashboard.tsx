@@ -186,7 +186,6 @@ const Dashboard: React.FC = () => {
                 } flex items-center mt-1`}
               >
                 {stat.change}
-                <span className="text-gray-500 ml-1">vs last month</span>
               </p>
             </CardContent>
           </Card>
