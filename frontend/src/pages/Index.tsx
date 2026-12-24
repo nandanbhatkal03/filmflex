@@ -63,7 +63,7 @@ const Index: React.FC = () => {
           releaseDate: movie.releaseDate,
           duration: movie.duration,
           genre: Array.isArray(movie.genre) ? movie.genre[0] : movie.genre, // MovieCard expects a string
-          price: movie.price || '₹350'
+          price: movie.price
         }));
         
         const processedNowPlayingMovies = data.nowPlayingMovies.map((movie: any) => ({
@@ -72,8 +72,8 @@ const Index: React.FC = () => {
           posterUrl: movie.posterUrl,
           releaseDate: movie.releaseDate,
           duration: movie.duration,
-          genre: Array.isArray(movie.genre) ? movie.genre[0] : movie.genre,
-          price: movie.price || '₹350'
+          genre: movie.genre, // keep every genre so the filter matches any of them
+          price: movie.price
         }));
         
         setFeaturedMovies(processedFeaturedMovies);
