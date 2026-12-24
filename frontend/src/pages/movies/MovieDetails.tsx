@@ -3,7 +3,7 @@ import React, { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Calendar, Clock, Film, Star, Ticket, IndianRupee, Loader2 } from "lucide-react";
-import ShowtimeSelector from "@/components/booking/ShowtimeSelector";
+import ShowtimeSelector, { SelectableShowtime } from "@/components/booking/ShowtimeSelector";
 import { moviesAPI, showtimesAPI } from "@/utils/api";
 
 // Define interfaces for our data types
@@ -24,23 +24,14 @@ interface Movie {
   trailer: string;
 }
 
-interface Showtime {
-  _id: string;
-  movieId: string;
-  theaterId: string;
-  date: string;
-  time: string;
-  price: string;
-  screen: string;
-  availableSeats: number;
-}
 
 const MovieDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   
   const [movie, setMovie] = useState<Movie | null>(null);
-  const [showtimes, setShowtimes] = useState<Showtime[]>([]);
+  const [showtimes, setShowtimes] = useState<SelectableShowtime[]>([]);
+  const [selectedShowtimeId, setSelectedShowtimeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   
@@ -90,22 +81,8 @@ const MovieDetails: React.FC = () => {
     );
   }
   
-  // Format showtimes for ShowtimeSelector
-  const formattedShowtimes = {
-    date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-    times: showtimes.map(st => ({
-      id: st._id,
-      time: st.time,
-      price: st.price
-    }))
-  };
-  
-  const handleShowtimeSelect = (dateId: string, timeId: string) => {
-    console.log(`Selected date: ${dateId}, time: ${timeId}`);
-    // Navigate to the seat selection page
-    navigate(`/movies/${id}/booking?showtimeId=${timeId}`);
-  };
-  
+  const prices = showtimes.map((st) => Number(st.price)).filter((p) => !Number.isNaN(p));
+
   return (
     <div className="space-y-8">
       {/* Movie Hero */}
@@ -259,38 +236,30 @@ const MovieDetails: React.FC = () => {
         <section className="p-6 bg-filmflex-dark rounded-xl border border-white/10">
           <h2 className="text-xl font-bold text-white mb-6">Book Tickets</h2>
           
-          {formattedShowtimes.times.length > 0 ? (
+          {showtimes.length > 0 ? (
             <>
-              <ShowtimeSelector
-                date={formattedShowtimes.date}
-                times={formattedShowtimes.times}
-                onSelect={handleShowtimeSelect}
-              />
-              
+              <ShowtimeSelector showtimes={showtimes} onSelect={setSelectedShowtimeId} />
+
               <div className="mt-4 p-3 bg-filmflex-secondary/20 rounded-lg">
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-gray-300">Price Range:</span>
                   <span className="flex items-center text-white">
                     <IndianRupee className="h-3 w-3 mr-1" />
                     <span>
-                      {formattedShowtimes.times.length > 0 ? 
-                        `${Math.min(...formattedShowtimes.times.map(t => parseInt(t.price.replace('₹', ''))))} - ${Math.max(...formattedShowtimes.times.map(t => parseInt(t.price.replace('₹', ''))))}` 
-                        : 'N/A'}
+                      {Math.min(...prices) === Math.max(...prices)
+                        ? Math.min(...prices)
+                        : `${Math.min(...prices)} - ${Math.max(...prices)}`}
                     </span>
                   </span>
                 </div>
               </div>
-              
-              <Button 
-                className="w-full mt-8 bg-filmflex-primary hover:bg-filmflex-primary/90" 
-                asChild
+
+              <Button
+                className="w-full mt-8 bg-filmflex-primary hover:bg-filmflex-primary/90"
+                disabled={!selectedShowtimeId}
+                onClick={() => navigate(`/movies/${id}/booking?showtimeId=${selectedShowtimeId}`)}
               >
-                <Link to={`/movies/${id}/booking`}>
-                  <span className="flex items-center">
-                    Continue to Seat Selection
-                    <IndianRupee className="ml-2 h-4 w-4" />
-                  </span>
-                </Link>
+                {selectedShowtimeId ? 'Continue to Seat Selection' : 'Pick a showtime to continue'}
               </Button>
             </>
           ) : (

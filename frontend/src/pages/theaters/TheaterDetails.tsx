@@ -67,89 +67,6 @@ interface MovieShowtime {
   }[];
 }
 
-// Mock theater data for fallback
-const theaterData = [
-  {
-    id: "1",
-    name: "Miraj Cinemas: Geetanjali Theaters",
-    location: "Karwar, Uttara Kannada",
-    image: "https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c",
-    heroImage: "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba",
-    description: "Our flagship theater with modern screens and state-of-the-art technology. Featuring IMAX laser projection and Dolby Atmos sound.",
-    rating: 4.5,
-    screens: 8,
-    totalSeats: 1600,
-    amenities: ["IMAX", "Dolby Atmos", "Recliner Seats", "Parking", "Food Court", "Wheelchair Accessible"],
-    openHours: {
-      weekday: "10:00 AM - 11:30 PM",
-      weekend: "9:00 AM - 1:00 AM"
-    },
-    phone: "+91 8382-226677",
-    email: "info@mirajcinemas.com",
-    website: "www.mirajcinemas.co.in",
-    address: "Geetanjali Complex, College Road, Karwar, Uttara Kannada, Karnataka 581301",
-    showtimes: [
-      { 
-        movie: "Interstellar", 
-        poster: "https://m.media-amazon.com/images/M/MV5BZjdkOTU3MDktN2IxOS00OGEyLWFmMjktY2FiMmZkNWIyODZiXkEyXkFqcGdeQXVyMTMxODk2OTU@._V1_.jpg",
-        times: ["10:30 AM", "2:15 PM", "6:00 PM", "9:30 PM"],
-        screen: "IMAX"
-      },
-      { 
-        movie: "Inception", 
-        poster: "https://m.media-amazon.com/images/M/MV5BMjAxMzY3NjcxNF5BMl5BanBnXkFtZTcwNTI5OTM0Mw@@._V1_.jpg",
-        times: ["11:00 AM", "3:30 PM", "7:15 PM", "10:45 PM"],
-        screen: "Standard"
-      },
-      { 
-        movie: "The Dark Knight", 
-        poster: "https://m.media-amazon.com/images/M/MV5BMTMxNTMwODM0NF5BMl5BanBnXkFtZTcwODAyMTk2Mw@@._V1_.jpg",
-        times: ["12:30 PM", "4:00 PM", "8:00 PM"],
-        screen: "Dolby"
-      }
-    ]
-  },
-  {
-    id: "2",
-    name: "Arjun Theaters",
-    location: "Karwar, Uttara Kannada",
-    image: "https://images.unsplash.com/photo-1594822631406-6afdfd35338c",
-    heroImage: "https://images.unsplash.com/photo-1536440136628-849c177e76a1",
-    description: "Luxury cinema experience with dedicated VIP lounge and premium food service. Features giant screens and comfortable seating.",
-    rating: 4.7,
-    screens: 6,
-    totalSeats: 1200,
-    amenities: ["Premium Sound", "VIP Lounge", "Concessions", "Parking", "Game Zone", "Wheelchair Accessible"],
-    openHours: {
-      weekday: "11:00 AM - 11:00 PM",
-      weekend: "10:00 AM - 12:30 AM"
-    },
-    phone: "+91 8382-224455",
-    email: "contact@arjuntheaters.com",
-    website: "www.arjuntheaters.com",
-    address: "MG Road, Near Bus Stand, Karwar, Uttara Kannada, Karnataka 581301",
-    showtimes: [
-      { 
-        movie: "Dune", 
-        poster: "https://m.media-amazon.com/images/M/MV5BN2FjNmEyNWMtYzM0ZS00NjIyLTg5YzYtYThlMGVjNzE1OGViXkEyXkFqcGdeQXVyMTkxNjUyNQ@@._V1_FMjpg_UX1000_.jpg",
-        times: ["10:15 AM", "1:45 PM", "5:30 PM", "9:00 PM"],
-        screen: "Premium"
-      },
-      { 
-        movie: "Pulp Fiction", 
-        poster: "https://m.media-amazon.com/images/M/MV5BNGNhMDIzZTUtNTBlZi00MTRlLWFjM2ItYzViMjE3YzI5MjljXkEyXkFqcGdeQXVyNzkwMjQ5NzM@._V1_.jpg",
-        times: ["11:30 AM", "3:15 PM", "7:00 PM", "10:30 PM"],
-        screen: "Standard"
-      },
-      { 
-        movie: "The Matrix", 
-        poster: "https://m.media-amazon.com/images/M/MV5BNzQzOTk3OTAtNDQ0Zi00ZTVkLWI0MTEtMDllZjNkYzNjNTc4L2ltYWdlXkEyXkFqcGdeQXVyNjU0OTQ0OTY@._V1_.jpg",
-        times: ["12:00 PM", "4:30 PM", "8:15 PM"],
-        screen: "Dolby"
-      }
-    ]
-  }
-];
 
 const TheaterDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -197,18 +114,10 @@ const TheaterDetails: React.FC = () => {
   }, [id, date]);
   
   // Handle navigation to booking page
-  const handleBooking = (showtimeId: string) => {
-    navigate(`/booking/${showtimeId}`);
+  const handleBooking = (movieId: string, showtimeId: string) => {
+    navigate(`/movies/${movieId}/booking?showtimeId=${showtimeId}`);
   };
-  
-  // Fallback to mock data if API fails
-  if (!theater && !loading && !error) {
-    const mockTheater = theaterData.find(t => t.id === id);
-    if (mockTheater) {
-      console.log("Using mock theater data as fallback");
-    }
-  }
-  
+
   // Show loading state
   if (loading) {
     return (
@@ -272,10 +181,8 @@ const TheaterDetails: React.FC = () => {
                   </div>
                 </div>
                 <div>
-                  <Button className="mt-2" variant="outline" size="sm" asChild>
-                    <Link to={`/booking?theaterId=${theater._id}`}>
-                      Book Tickets
-                    </Link>
+                  <Button className="mt-2" variant="outline" size="sm" onClick={() => setActiveTab("showtimes")}>
+                    Book Tickets
                   </Button>
                 </div>
               </div>
@@ -387,7 +294,7 @@ const TheaterDetails: React.FC = () => {
                         </Badge>
                       </div>
                       <Button variant="ghost" size="sm" className="text-filmflex-primary" asChild>
-                        <Link to={`/movies/${showtime.movie._id}/booking?theater=${theater._id}&showtime=${showtime.times[0].time}&date=${new Date().toISOString().split('T')[0]}`}>
+                        <Link to={`/movies/${showtime.movie._id}`}>
                           Movie Details
                         </Link>
                       </Button>
@@ -399,7 +306,7 @@ const TheaterDetails: React.FC = () => {
                           key={timeIndex} 
                           variant="outline" 
                           size="sm"
-                          onClick={() => handleBooking(time.id)}
+                          onClick={() => handleBooking(showtime.movie._id, time.id)}
                         >
                           {time.time}
                         </Button>

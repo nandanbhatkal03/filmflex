@@ -27,6 +27,7 @@ import Logout from "./pages/auth/Logout";
 // New Pages
 import Movies from "./pages/movies/Movies";
 import Theaters from "./pages/theaters/Theaters";
+import TheaterDetails from "./pages/theaters/TheaterDetails";
 import Help from "./pages/help/Help";
 import FAQ from "./pages/faq/FAQ";
 import Contact from "./pages/contact/Contact";
@@ -69,6 +70,7 @@ const App = () => (
                 <Route path="/movies/:id/checkout" element={<Checkout />} />
                 <Route path="/confirmation/:id" element={<Confirmation />} />
                 <Route path="/theaters" element={<Theaters />} />
+                <Route path="/theaters/:id" element={<TheaterDetails />} />
                 <Route path="/showtimes" element={<Showtimes />} />
                 <Route path="/offers" element={<Offers />} />
                 <Route path="/help" element={<Help />} />
