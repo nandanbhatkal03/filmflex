@@ -1,3 +1,4 @@
+import api from './api';
 
 declare global {
   interface Window {
@@ -5,82 +6,57 @@ declare global {
   }
 }
 
-interface RazorpayOptions {
-  key: string;
-  amount: number;
-  currency: string;
-  name: string;
-  description: string;
-  order_id?: string;
-  handler: (response: any) => void;
-  prefill: {
-    name: string;
-    email: string;
-    contact: string;
-  };
-  theme: {
-    color: string;
-  };
-  modal: {
-    ondismiss: () => void;
-  };
+export interface RazorpaySuccess {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
 }
 
-export const initializeRazorpay = (options: RazorpayOptions) => {
-  if (!window.Razorpay) {
-    console.error('Razorpay script not loaded');
-    return;
-  }
+interface CheckoutDetails {
+  movie: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+}
 
-  const rzp = new window.Razorpay(options);
-  rzp.open();
-};
-
-export const createRazorpayOrder = async (
-  amount: number,
-  bookingDetails: any,
-  onSuccess: (response: any) => void,
-  onError: () => void
+/**
+ * Opens Razorpay Checkout for a pending booking. The server creates the order
+ * from the booking (the amount is never sent from the browser) and returns
+ * the test-mode key to use.
+ */
+export const openRazorpayCheckout = async (
+  bookingId: string,
+  details: CheckoutDetails,
+  onSuccess: (response: RazorpaySuccess) => void,
+  onDismiss: (reason: string) => void
 ) => {
-  try {
-    // 1. Create order on the backend
-    const response = await fetch('http://localhost:5000/api/payments/razorpay/order', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount })
-    });
-    const orderData = await response.json();
-
-    const options: RazorpayOptions = {
-      key: 'rzp_test_9999999999', // Replace with your actual Razorpay key
-      amount: orderData.amount, // Amount in paise
-      currency: orderData.currency,
-      name: 'FilmFlex',
-      description: `Movie Ticket Booking - ${bookingDetails.movie}`,
-      order_id: orderData.id, // Set the order_id generated from backend
-      handler: (response: any) => {
-        console.log('Payment successful:', response);
-        onSuccess(response);
-      },
-      prefill: {
-        name: bookingDetails.customerName || 'Customer',
-        email: bookingDetails.customerEmail || 'customer@example.com',
-        contact: bookingDetails.customerPhone || '9999999999'
-      },
-      theme: {
-        color: '#e11d48'
-      },
-      modal: {
-        ondismiss: () => {
-          console.log('Payment cancelled');
-          onError();
-        }
-      }
-    };
-
-    initializeRazorpay(options);
-  } catch (err) {
-    console.error('Error creating Razorpay order:', err);
-    onError();
+  if (!window.Razorpay) {
+    throw new Error('Razorpay Checkout could not be loaded. Check your internet connection or ad blocker.');
   }
+
+  const { data: order } = await api.post('/payments/razorpay/order', { bookingId });
+
+  const rzp = new window.Razorpay({
+    key: order.keyId,
+    amount: order.amount, // paise, from the server
+    currency: order.currency,
+    order_id: order.id,
+    name: 'FlimFlex',
+    description: `Movie tickets: ${details.movie}`,
+    handler: onSuccess,
+    prefill: {
+      name: details.customerName,
+      email: details.customerEmail,
+      contact: details.customerPhone,
+    },
+    theme: { color: '#e11d48' },
+    modal: {
+      ondismiss: () => onDismiss('Payment was cancelled.'),
+    },
+  });
+  rzp.on('payment.failed', (resp: any) => {
+    // Razorpay keeps the modal open so the customer can retry; we only report it.
+    console.warn('Razorpay payment failed:', resp?.error?.description);
+  });
+  rzp.open();
 };

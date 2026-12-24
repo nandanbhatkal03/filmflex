@@ -15,12 +15,18 @@ import {
 } from "lucide-react";
 import { bookingsAPI } from "@/utils/api";
 import { format } from "date-fns";
+import { toast } from "sonner";
 
 interface BookingData {
   _id: string;
   confirmationCode: string;
   seats: string[];
   totalAmount: number;
+  subtotal: number;
+  convenienceFee: number;
+  discount: number;
+  promoCode?: string | null;
+  refund?: { status?: string };
   status: string;
   customerName: string;
   customerEmail: string;
@@ -118,25 +124,58 @@ const Confirmation: React.FC = () => {
     );
   }
 
+  const isConfirmed = booking.status === 'confirmed';
+
+  const shareBooking = async () => {
+    const text = `My FlimFlex booking: ${booking.movieId.title}, ${formatDate(booking.showtimeId.date)} at ${booking.showtimeId.time} (${booking.confirmationCode})`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'FlimFlex booking', text });
+      } else {
+        await navigator.clipboard.writeText(text);
+        toast.success('Booking details copied to the clipboard');
+      }
+    } catch {
+      /* the share sheet was closed */
+    }
+  };
+
   return (
     <div className="max-w-2xl mx-auto">
       <div className="p-8 text-center">
-        <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-filmflex-primary/20 text-filmflex-primary">
-          <CheckCircle className="h-8 w-8" />
-        </div>
-        <h1 className="text-3xl font-bold text-white mb-2">Booking Confirmed!</h1>
-        <p className="text-gray-400 mb-8">
-          Your tickets have been booked successfully. We've sent the confirmation to your email.
-        </p>
-        
-        <div className="flex justify-center gap-4 mb-8">
-          <Button variant="outline" className="flex gap-2">
-            <Download className="h-4 w-4" /> Download Ticket
-          </Button>
-          <Button variant="outline" className="flex gap-2">
-            <Share2 className="h-4 w-4" /> Share
-          </Button>
-        </div>
+        {isConfirmed ? (
+          <>
+            <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-filmflex-primary/20 text-filmflex-primary">
+              <CheckCircle className="h-8 w-8" />
+            </div>
+            <h1 className="text-3xl font-bold text-white mb-2">Booking Confirmed!</h1>
+            <p className="text-gray-400 mb-8">
+              Your tickets have been booked successfully. A confirmation has been sent to {booking.customerEmail}.
+            </p>
+            <div className="flex justify-center gap-4 mb-8 print:hidden">
+              <Button variant="outline" className="flex gap-2" onClick={() => window.print()}>
+                <Download className="h-4 w-4" /> Download Ticket
+              </Button>
+              <Button variant="outline" className="flex gap-2" onClick={shareBooking}>
+                <Share2 className="h-4 w-4" /> Share
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/20 text-red-500">
+              <AlertCircle className="h-8 w-8" />
+            </div>
+            <h1 className="text-3xl font-bold text-white mb-2">
+              Booking {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
+            </h1>
+            <p className="text-gray-400 mb-8">
+              {booking.status === 'cancelled'
+                ? 'This booking was cancelled. If you paid, a full refund has been requested and usually arrives in 5-7 working days.'
+                : 'This booking is not active.'}
+            </p>
+          </>
+        )}
       </div>
       
       <div className="bg-filmflex-dark rounded-lg border border-white/10 overflow-hidden mb-8">
@@ -169,7 +208,7 @@ const Confirmation: React.FC = () => {
                   <br />
                   <span className="text-sm text-gray-400">{booking.theaterId.location}</span>
                   <br />
-                  <span className="text-sm">{booking.showtimeId.screen}</span>
+                  <span className="text-sm">Screen {booking.showtimeId.screen}</span>
                 </span>
               </p>
             </div>
@@ -200,9 +239,23 @@ const Confirmation: React.FC = () => {
           </div>
         </div>
         
-        <div className="bg-filmflex-primary/5 border-t border-white/10 p-6">
-          <div className="flex items-center justify-between">
-            <span className="text-gray-300">Total Amount Paid</span>
+        <div className="bg-filmflex-primary/5 border-t border-white/10 p-6 space-y-2">
+          <div className="flex items-center justify-between text-sm text-gray-400">
+            <span>Tickets ({booking.seats.length})</span>
+            <span>₹{booking.subtotal?.toLocaleString('en-IN')}</span>
+          </div>
+          <div className="flex items-center justify-between text-sm text-gray-400">
+            <span>Convenience fee (5%)</span>
+            <span>₹{booking.convenienceFee?.toLocaleString('en-IN')}</span>
+          </div>
+          {booking.discount > 0 && (
+            <div className="flex items-center justify-between text-sm text-green-400">
+              <span>Discount ({booking.promoCode})</span>
+              <span>-₹{booking.discount.toLocaleString('en-IN')}</span>
+            </div>
+          )}
+          <div className="flex items-center justify-between pt-2">
+            <span className="text-gray-300">{isConfirmed ? 'Total Amount Paid' : 'Total Amount'}</span>
             <span className="text-lg font-bold text-filmflex-primary flex items-center">
               <IndianRupee className="h-4 w-4 mr-1" />
               {booking.totalAmount.toLocaleString('en-IN')}

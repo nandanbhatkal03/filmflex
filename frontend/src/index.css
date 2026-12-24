@@ -82,7 +82,15 @@
   }
   
   .seat-reserved {
-    @apply bg-muted/30 cursor-not-allowed;
+    @apply bg-muted/30 cursor-not-allowed text-muted-foreground/50;
+  }
+
+  .seat-locked {
+    @apply bg-yellow-500/70 cursor-not-allowed text-black/70;
+  }
+
+  .seat {
+    @apply text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary;
   }
   
   .form-input {
