@@ -1,5 +1,4 @@
-
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext } from 'react';
 import { authAPI } from '@/utils/api';
 
 interface AdminUser {
@@ -12,92 +11,51 @@ interface AdminUser {
 
 interface AdminContextType {
   adminUser: AdminUser | null;
-  adminLogin: (email: string, password: string) => Promise<boolean>;
+  /** Logs in against the API. Throws the API error on failure. */
+  adminLogin: (email: string, password: string) => Promise<void>;
   adminLogout: () => void;
   isAdminAuthenticated: boolean;
 }
 
 const AdminContext = createContext<AdminContextType>({
   adminUser: null,
-  adminLogin: async () => false,
+  adminLogin: async () => {},
   adminLogout: () => {},
   isAdminAuthenticated: false,
 });
 
 export const useAdmin = () => useContext(AdminContext);
 
+const toAdmin = (data: any): AdminUser => ({
+  id: data._id,
+  name: data.name,
+  email: data.email,
+  role: data.role,
+  isAuthenticated: true,
+});
+
+/** An admin session exists only when the API issued an admin token. The server re-checks the role on every request. */
+const readSession = (): AdminUser | null => {
+  const token = localStorage.getItem('adminToken');
+  const stored = authAPI.getCurrentAdmin();
+  return token && stored?._id && stored.role === 'admin' ? toAdmin(stored) : null;
+};
+
 export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(false);
+  const [adminUser, setAdminUser] = useState<AdminUser | null>(readSession);
 
-  // Check if admin is already logged in
-  useEffect(() => {
-    const currentAdmin = authAPI.getCurrentAdmin();
-    if (currentAdmin) {
-      const adminData = {
-        id: currentAdmin._id,
-        name: currentAdmin.name,
-        email: currentAdmin.email,
-        role: currentAdmin.role,
-        isAuthenticated: true,
-      };
-      setAdminUser(adminData);
-      setIsAdminAuthenticated(true);
-    }
-  }, []);
-
-  const adminLogin = async (email: string, password: string): Promise<boolean> => {
-    try {
-      // First try to use the real API for admin login
-      try {
-        const response = await authAPI.adminLogin({ email, password });
-        
-        if (response && response.token) {
-          const adminData = {
-            id: response._id,
-            name: response.name,
-            email: response.email,
-            role: response.role,
-            isAuthenticated: true,
-          };
-          
-          setAdminUser(adminData);
-          setIsAdminAuthenticated(true);
-          return true;
-        }
-      } catch (apiError) {
-        console.log('API login failed, using fallback mechanism');
-        // If API fails, use fallback mechanism for admin login
-        if (email === "admin@flimflex.com" && password === "admin123") {
-          const mockAdmin = {
-            id: "admin-1",
-            name: "FlimFlex Admin",
-            email,
-            role: "admin",
-            isAuthenticated: true,
-          };
-          
-          localStorage.setItem('adminUser', JSON.stringify(mockAdmin));
-          setAdminUser(mockAdmin);
-          setIsAdminAuthenticated(true);
-          return true;
-        }
-      }
-      return false;
-    } catch (error) {
-      console.error("Admin login error:", error);
-      return false;
-    }
+  const adminLogin = async (email: string, password: string) => {
+    const data = await authAPI.adminLogin({ email, password });
+    setAdminUser(toAdmin(data));
   };
 
   const adminLogout = () => {
     authAPI.adminLogout();
     setAdminUser(null);
-    setIsAdminAuthenticated(false);
   };
 
   return (
-    <AdminContext.Provider value={{ adminUser, adminLogin, adminLogout, isAdminAuthenticated }}>
+    <AdminContext.Provider value={{ adminUser, adminLogin, adminLogout, isAdminAuthenticated: Boolean(adminUser) }}>
       {children}
     </AdminContext.Provider>
   );

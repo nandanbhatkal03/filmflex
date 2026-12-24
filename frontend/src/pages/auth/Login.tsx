@@ -18,7 +18,7 @@ import AuthLayout from "@/components/auth/AuthLayout";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAdmin } from "@/contexts/AdminContext";
-import { authAPI } from "@/utils/api";
+import { apiErrorMessage } from "@/utils/api";
 import { Loader2 } from "lucide-react";
 
 const loginSchema = z.object({
@@ -60,68 +60,27 @@ const Login: React.FC = () => {
   const onSubmit = async (values: LoginValues) => {
     try {
       setIsLoading(true);
-      
-      // Admin login handling
       if (isAdmin) {
-        const success = await adminLogin(values.email, values.password);
-        
-        if (success) {
-          toast({
-            title: "Admin login successful",
-            description: "Redirecting you to admin dashboard...",
-          });
-          navigate("/admin");
-        } else {
-          toast({
-            title: "Login failed",
-            description: "Invalid admin credentials. Use admin@flimflex.com / admin123",
-            variant: "destructive",
-          });
-        }
-        return;
-      }
-      
-      try {
-        // Try to login with backend API first
-        const loginData = {
-          email: values.email,
-          password: values.password
-        };
-        const userData = await authAPI.login(loginData);
-        
-        // If successful, also update the AuthContext
+        await adminLogin(values.email, values.password);
+        toast({
+          title: "Admin login successful",
+          description: "Redirecting you to admin dashboard...",
+        });
+        navigate("/admin");
+      } else {
         await login(values.email, values.password);
-        
         toast({
           title: "Login successful",
           description: "Welcome back to FilmFlex!",
         });
         navigate(from);
-      } catch (apiError: any) {
-        console.error("API Login error:", apiError);
-        
-        // Fallback to context login if API fails
-        const success = await login(values.email, values.password);
-        
-        if (success) {
-          toast({
-            title: "Login successful",
-            description: "Welcome back to FilmFlex!",
-          });
-          navigate(from);
-        } else {
-          toast({
-            title: "Login failed",
-            description: apiError.response?.data?.message || "Invalid credentials. Please try again.",
-            variant: "destructive",
-          });
-        }
       }
     } catch (error: any) {
-      console.error("Login error:", error);
       toast({
         title: "Login failed",
-        description: error.message || "An error occurred during login",
+        description: error.response
+          ? apiErrorMessage(error, "Invalid credentials. Please try again.")
+          : "Can't reach the server. Is the backend running?",
         variant: "destructive",
       });
     } finally {
@@ -163,7 +122,7 @@ const Login: React.FC = () => {
                 <FormLabel>Email</FormLabel>
                 <FormControl>
                   <Input 
-                    placeholder={isAdmin ? "admin@flimflex.com" : "name@example.com"} 
+                    placeholder="name@example.com"
                     {...field} 
                     className="bg-filmflex-secondary/50"
                   />
@@ -192,7 +151,7 @@ const Login: React.FC = () => {
                 <FormControl>
                   <Input 
                     type="password" 
-                    placeholder={isAdmin ? "admin123" : "••••••••"} 
+                    placeholder="••••••••"
                     {...field} 
                     className="bg-filmflex-secondary/50"
                   />
@@ -226,14 +185,6 @@ const Login: React.FC = () => {
             <Link to="/register" className="text-filmflex-primary hover:underline">
               Sign up
             </Link>
-          </p>
-        </div>
-      )}
-      
-      {isAdmin && (
-        <div className="mt-6 text-center">
-          <p className="text-gray-400 text-xs">
-            Admin credentials: admin@flimflex.com / admin123
           </p>
         </div>
       )}
