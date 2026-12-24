@@ -25,7 +25,7 @@ const FAQ: React.FC = () => {
       },
       {
         question: "Are there any fees for using FilmFlex?",
-        answer: "FilmFlex doesn't charge any platform fees for using our service. However, theaters may have their own convenience fees which will be clearly displayed during the checkout process."
+        answer: "Online bookings carry a convenience fee of 5% of the ticket subtotal, rounded to the nearest rupee. The fee is shown before you pay: total = ticket price × seats + 5% fee − any promo discount. No other fees or taxes are added."
       }
     ],
     booking: [
@@ -35,11 +35,11 @@ const FAQ: React.FC = () => {
       },
       {
         question: "Can I cancel or modify my booking?",
-        answer: "Cancellation and modification policies depend on the individual theater. Generally, you can cancel tickets up to 2 hours before showtime for a full refund. Modifications can be made by contacting customer support."
+        answer: "You can cancel a confirmed booking from your Profile under Booking History up to 2 hours before showtime, and you'll get a full refund. Bookings can't be modified; cancel and book again instead."
       },
       {
         question: "How do I get a refund for my tickets?",
-        answer: "If you're eligible for a refund based on the cancellation policy, the amount will be credited back to your original payment method within 5-7 business days."
+        answer: "When you cancel at least 2 hours before showtime, the full amount, including the convenience fee, is refunded through Razorpay to your original payment method. Banks usually take 5-7 business days to show it. If a show is cancelled by the theater, every booking for it is refunded automatically."
       }
     ],
     account: [
@@ -49,31 +49,31 @@ const FAQ: React.FC = () => {
       },
       {
         question: "How do I update my profile information?",
-        answer: "After logging in, navigate to your profile by clicking on your account icon in the top right corner. Select 'Profile' and you can edit your personal information, payment methods, and preferences."
+        answer: "After logging in, navigate to your profile by clicking on your account icon in the top right corner. Select 'Profile' and open the Settings tab to edit your name, email, phone, location and date of birth, or change your password."
       },
       {
         question: "Can I link my FilmFlex account to my theater loyalty program?",
-        answer: "Yes, you can link your theater loyalty accounts to your FilmFlex profile to earn points for bookings made through our platform. Go to your profile settings and select 'Linked Accounts' to set this up."
+        answer: "Not yet. Linking theater loyalty accounts isn't available at the moment. Members-only offers on the Offers page just need a FilmFlex account."
       }
     ],
     payments: [
       {
         question: "Which payment methods are accepted?",
-        answer: "We accept all major credit and debit cards, PayPal, Apple Pay, Google Pay, and gift cards from participating theater chains."
+        answer: "Payments are handled by Razorpay, which supports cards, UPI, net banking and wallets."
       },
       {
         question: "Is my payment information secure?",
-        answer: "Yes, we use industry-standard encryption and security protocols to protect your payment information. We are PCI DSS compliant and do not store your complete card details on our servers."
+        answer: "Yes. You enter your payment details in Razorpay's secure checkout, not on FilmFlex, so we never see or store your card or UPI details. We only keep the Razorpay payment reference for your booking."
       },
       {
         question: "Can I save my payment methods for future bookings?",
-        answer: "Yes, you can save your payment methods securely in your account for faster checkout in the future. You can manage saved payment methods in your account settings."
+        answer: "FilmFlex doesn't store payment methods. Razorpay's checkout may offer to remember your details on your device."
       }
     ],
     tickets: [
       {
         question: "How do I retrieve my e-tickets?",
-        answer: "Your e-tickets will be sent to your registered email address after booking. You can also access them in the 'My Bookings' section of your account. Simply show the QR code on your phone at the theater."
+        answer: "Your e-tickets will be sent to your registered email address after booking. You can also open them from Booking History in your Profile. Simply show the QR code on your phone at the theater."
       },
       {
         question: "Can I transfer my tickets to someone else?",
@@ -81,7 +81,7 @@ const FAQ: React.FC = () => {
       },
       {
         question: "What if I don't receive my e-tickets?",
-        answer: "First, check your spam folder. If you still can't find your tickets, log in to your account and check the 'My Bookings' section. If the booking is confirmed but no tickets appear, contact customer support."
+        answer: "First, check your spam folder. If you still can't find your tickets, log in and check Booking History in your Profile. If the booking is confirmed but no tickets appear, contact customer support."
       }
     ]
   };
