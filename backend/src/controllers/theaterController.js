@@ -1,0 +1,69 @@
+const Theater = require('../models/Theater');
+const Showtime = require('../models/Showtime');
+const Booking = require('../models/Booking');
+const ApiError = require('../utils/ApiError');
+const { escapeRegex } = require('../utils/format');
+const { localDateString } = require('../utils/time');
+const { groupByMovie } = require('./showtimeController');
+
+async function listTheaters(req, res) {
+  const q = req.validQuery;
+  const filter = {};
+  if (q.status) filter.status = q.status;
+  if (q.search) {
+    const rx = { $regex: escapeRegex(q.search), $options: 'i' };
+    filter.$or = [{ name: rx }, { location: rx }];
+  }
+  res.json(await Theater.find(filter).sort({ name: 1 }));
+}
+
+async function getTheater(req, res) {
+  const theater = await Theater.findById(req.params.id);
+  if (!theater) throw ApiError.notFound('Theater not found');
+  res.json(theater);
+}
+
+async function theaterShowtimes(req, res) {
+  const theater = await Theater.findById(req.params.id);
+  if (!theater) throw ApiError.notFound('Theater not found');
+  const date = req.validQuery.date || localDateString();
+  const showtimes = await Showtime.find({ theaterId: theater._id, date, status: { $ne: 'cancelled' } })
+    .sort({ startsAt: 1 })
+    .populate('movieId', 'title posterUrl duration durationMinutes genre rating');
+  res.json(groupByMovie(showtimes));
+}
+
+async function createTheater(req, res) {
+  res.status(201).json(await Theater.create(req.body));
+}
+
+async function updateTheater(req, res) {
+  const theater = await Theater.findById(req.params.id);
+  if (!theater) throw ApiError.notFound('Theater not found');
+  if (req.body.screens !== undefined && req.body.screens < theater.screens) {
+    const used = await Showtime.exists({
+      theaterId: theater._id,
+      startsAt: { $gt: new Date() },
+      status: { $ne: 'cancelled' },
+      $expr: { $gt: [{ $toInt: '$screen' }, req.body.screens] },
+    });
+    if (used) throw ApiError.conflict('Upcoming showtimes use a screen you are removing. Move or cancel them first.');
+  }
+  theater.set(req.body);
+  await theater.save();
+  res.json(theater);
+}
+
+async function deleteTheater(req, res) {
+  const theater = await Theater.findById(req.params.id);
+  if (!theater) throw ApiError.notFound('Theater not found');
+  const showtimeIds = await Showtime.find({ theaterId: theater._id }).distinct('_id');
+  if (await Booking.exists({ showtimeId: { $in: showtimeIds } })) {
+    throw ApiError.conflict('This theater has bookings. Set its status to "closed" instead of deleting it.');
+  }
+  await Showtime.deleteMany({ theaterId: theater._id });
+  await theater.deleteOne();
+  res.json({ message: 'Theater deleted', _id: theater._id });
+}
+
+module.exports = { listTheaters, getTheater, theaterShowtimes, createTheater, updateTheater, deleteTheater };
