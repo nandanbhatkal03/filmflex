@@ -55,4 +55,4 @@ function adminOnly(req, _res, next) {
   next();
 }
 
-module.exports = { signToken, protect, optionalAuth, adminOnly, requireAdmin: [protect, adminOnly] };
+module.exports = { signToken, userFromToken, protect, optionalAuth, adminOnly, requireAdmin: [protect, adminOnly] };

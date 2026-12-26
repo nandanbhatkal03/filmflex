@@ -6,6 +6,10 @@ const NODE_ENV = env.NODE_ENV || 'development';
 const isProd = NODE_ENV === 'production';
 const isTest = NODE_ENV === 'test';
 
+const intOr = (v, dflt) => {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) && n >= 0 ? n : dflt;
+};
 const bool = (v, dflt = false) => (v === undefined || v === '' ? dflt : /^(1|true|yes)$/i.test(v));
 
 const config = {
@@ -48,6 +52,15 @@ const config = {
   utcOffsetMinutes: 330, // Showtime dates and times are India Standard Time (no DST)
   sweepIntervalMs: parseInt(env.SWEEP_INTERVAL_MS, 10) || 30_000,
   rateLimitEnabled: !isTest && bool(env.RATE_LIMIT, true),
+  // Days of shows the server keeps generated ahead (today included). 0 turns the automatic schedule off.
+  autoScheduleDays: intOr(env.AUTO_SCHEDULE_DAYS, isTest ? 0 : 7),
+  tmdb: {
+    // A free TMDB "API Key" (v3) or "API Read Access Token" (v4); see README. Empty = no import.
+    apiKey: (env.TMDB_API_KEY || '').trim(),
+    region: (env.TMDB_REGION || 'IN').toUpperCase(),
+    // How often the server refreshes now-playing / upcoming movies. 0 = only on demand.
+    syncHours: intOr(env.TMDB_SYNC_HOURS, 24),
+  },
 };
 
 /** Fails fast on configuration that would make the server unsafe or useless. */

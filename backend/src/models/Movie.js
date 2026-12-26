@@ -18,12 +18,15 @@ const movieSchema = new mongoose.Schema(
     rating: { type: Number, min: 0, max: 10, default: 0 },
     trailer: { type: String, default: '' },
     isFeatured: { type: Boolean, default: false },
+    // Set for movies imported from TMDB (services/tmdbService.js); re-imports update the same record.
+    tmdbId: { type: Number },
   },
   { timestamps: true }
 );
 
 movieSchema.index({ status: 1, genre: 1 });
 movieSchema.index({ isFeatured: 1 });
+movieSchema.index({ tmdbId: 1 }, { unique: true, partialFilterExpression: { tmdbId: { $type: 'number' } } });
 
 movieSchema.set('toJSON', {
   transform(_doc, ret) {

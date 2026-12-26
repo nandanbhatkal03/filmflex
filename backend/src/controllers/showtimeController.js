@@ -6,6 +6,7 @@ const ApiError = require('../utils/ApiError');
 const { localDateString, toInstant, isValidDateString } = require('../utils/time');
 const { seatsPerRowFor } = require('../services/seatService');
 const bookingService = require('../services/bookingService');
+const socket = require('../services/socketService');
 
 const MOVIE_FIELDS = 'title description posterUrl backdropUrl duration durationMinutes genre releaseDate status price director cast rating trailer';
 const THEATER_FIELDS = 'name location screens status';
@@ -46,9 +47,13 @@ function groupByMovie(showtimes) {
   return [...map.values()];
 }
 
-/** Default listing: today onwards, not cancelled, unless the caller filters explicitly. */
+/**
+ * Default listing: shows that have not started yet and are not cancelled.
+ * all=true (the admin screens) returns everything, past shows included.
+ */
 function showtimeFilter(q) {
   const filter = {};
+  if (q.all !== 'true') filter.startsAt = { $gt: new Date() };
   if (q.movieId) filter.movieId = q.movieId;
   if (q.theaterId) filter.theaterId = q.theaterId;
   if (q.date) filter.date = q.date;
@@ -82,7 +87,7 @@ async function listShowtimes(req, res) {
 }
 
 async function availableDates(_req, res) {
-  const dates = await Showtime.distinct('date', { date: { $gte: localDateString() }, status: 'scheduled' });
+  const dates = await Showtime.distinct('date', { date: { $gte: localDateString() }, status: 'scheduled', startsAt: { $gt: new Date() } });
   res.json(dates.sort());
 }
 
@@ -152,11 +157,13 @@ async function createShowtime(req, res) {
     date: b.date,
     time: b.time,
     startsAt,
+    endsAt: new Date(startsAt.getTime() + movie.durationMinutes * 60000),
     price: b.price,
     totalSeats: b.totalSeats,
     seatsPerRow: seatsPerRowFor(b.totalSeats),
     status: b.status || 'scheduled',
   });
+  socket.catalogChanged('showtime', 'created', st._id);
   res.status(201).json(await populated(Showtime.findById(st._id)));
 }
 
@@ -184,7 +191,8 @@ async function updateShowtime(req, res) {
     const startsAt = toInstant(date, time);
     if (!startsAt) throw ApiError.badRequest('Invalid date or time');
     await assertNoOverlap({ theaterId, screen, startsAt, durationMinutes: movie.durationMinutes, excludeId: st._id });
-    Object.assign(st, { movieId, theaterId, screen, date, time, startsAt });
+    const endsAt = new Date(startsAt.getTime() + movie.durationMinutes * 60000);
+    Object.assign(st, { movieId, theaterId, screen, date, time, startsAt, endsAt });
     if (b.totalSeats !== undefined) {
       st.totalSeats = b.totalSeats;
       st.seatsPerRow = seatsPerRowFor(b.totalSeats);
@@ -200,6 +208,7 @@ async function updateShowtime(req, res) {
   if (cancelling) cancelled = await bookingService.cancelAllForShowtime(st._id);
   const out = (await populated(Showtime.findById(st._id))).toJSON();
   if (cancelling) out.cancelledBookings = cancelled;
+  socket.catalogChanged('showtime', 'updated', st._id);
   res.json(out);
 }
 
@@ -210,6 +219,7 @@ async function deleteShowtime(req, res) {
     throw ApiError.conflict('This showtime has bookings. Set its status to "cancelled" instead (customers are refunded automatically).');
   }
   await st.deleteOne();
+  socket.catalogChanged('showtime', 'deleted', st._id);
   res.json({ message: 'Showtime deleted', _id: st._id });
 }
 

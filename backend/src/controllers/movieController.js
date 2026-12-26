@@ -4,6 +4,7 @@ const Booking = require('../models/Booking');
 const ApiError = require('../utils/ApiError');
 const { escapeRegex } = require('../utils/format');
 const { formatDuration } = require('../utils/time');
+const socket = require('../services/socketService');
 
 const SORTS = {
   rating: { rating: -1, title: 1 },
@@ -39,6 +40,7 @@ async function listGenres(_req, res) {
 async function getMovie(req, res) {
   const movie = await Movie.findById(req.params.id);
   if (!movie) throw ApiError.notFound('Movie not found');
+  socket.catalogChanged('movie', 'updated', movie._id);
   res.json(movie);
 }
 
@@ -55,6 +57,7 @@ function toMovieFields(body) {
 
 async function createMovie(req, res) {
   const movie = await Movie.create(toMovieFields(req.body));
+  socket.catalogChanged('movie', 'created', movie._id);
   res.status(201).json(movie);
 }
 
@@ -81,6 +84,7 @@ async function deleteMovie(req, res) {
   }
   await Showtime.deleteMany({ movieId: movie._id });
   await movie.deleteOne();
+  socket.catalogChanged('movie', 'deleted', movie._id);
   res.json({ message: 'Movie deleted', _id: movie._id });
 }
 

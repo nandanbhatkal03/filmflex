@@ -134,6 +134,7 @@ const theaterFields = {
   distance: optionalText(50),
   established: optionalText(50),
   seatingTypes: stringList.optional(),
+  basePrice: amount.optional(),
 };
 const createTheater = z.object(theaterFields);
 const updateTheater = z.object(theaterFields).partial();

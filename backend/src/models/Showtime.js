@@ -24,6 +24,7 @@ const showtimeSchema = new mongoose.Schema(
     date: { type: String, required: true }, // "YYYY-MM-DD", IST
     time: { type: String, required: true }, // "6:00 PM", IST
     startsAt: { type: Date, required: true },
+    endsAt: { type: Date }, // startsAt + movie runtime; set when created, filled in later for older records
     price: { type: Number, required: true, min: 0 },
     totalSeats: { type: Number, required: true, min: 1, max: 2600 },
     seatsPerRow: { type: Number, required: true, min: 1 },
@@ -35,6 +36,7 @@ const showtimeSchema = new mongoose.Schema(
     },
     seats: { type: Map, of: seatStateSchema, default: () => new Map() },
     hasLocks: { type: Boolean, default: false }, // lets the lock sweeper skip idle showtimes
+    autoScheduled: { type: Boolean, default: false }, // created by services/scheduleService.js
   },
   { timestamps: true }
 );
@@ -43,6 +45,7 @@ showtimeSchema.index({ theaterId: 1, screen: 1, date: 1 });
 showtimeSchema.index({ movieId: 1, startsAt: 1 });
 showtimeSchema.index({ date: 1, status: 1 });
 showtimeSchema.index({ hasLocks: 1 });
+showtimeSchema.index({ status: 1, startsAt: 1 });
 
 showtimeSchema.virtual('availableSeats').get(function availableSeats() {
   return Math.max(0, this.totalSeats - (this.bookedCount || 0));

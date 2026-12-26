@@ -15,6 +15,7 @@ const paymentsCtl = require('../controllers/paymentController');
 const home = require('../controllers/homeController');
 const admin = require('../controllers/adminController');
 const settings = require('../controllers/settingsController');
+const catalogSync = require('../controllers/catalogSyncController');
 
 const idParams = validate({ params: v.idParams });
 
@@ -107,6 +108,9 @@ adminRouter.get('/dashboard/daily-ticket-sales', range, admin.dailyTicketSales);
 adminRouter.get('/dashboard/movie-revenue', range, admin.movieRevenue);
 adminRouter.get('/dashboard/showtime-revenue', range, admin.showtimeRevenue);
 adminRouter.get('/dashboard/historical-revenue', admin.historicalRevenue);
+adminRouter.get('/catalog/status', catalogSync.status);
+adminRouter.post('/catalog/import-tmdb', catalogSync.importTmdb);
+adminRouter.post('/catalog/rebuild-schedule', catalogSync.rebuildSchedule);
 
 // ---------- /settings (all admin-only) ----------
 const settingsRouter = express.Router();

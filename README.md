@@ -25,7 +25,12 @@ Everything here runs on free tiers. Nothing needs a credit card.
 **Customers**
 - Register, log in, reset a forgotten password by email, change password (this logs out other sessions).
 - Browse movies by genre, see theaters and showtimes by date.
-- Live seat map: seats others are holding or have booked update in real time (Socket.IO).
+- Live updates over Socket.IO, with no page reloads:
+  - the seat map shows seats others are holding or have booked;
+  - seat counts on showtime lists change as people book;
+  - new or edited movies, theaters and shows appear by themselves;
+  - shows that have started disappear from the listings.
+- A realistic, always-current schedule: the server keeps 7 days of shows generated for every active theater, with matinee, evening and weekend prices, and rolls the schedule forward each day.
 - Seats are held for **5 minutes**, all or nothing. If two people pick the same seat at once, exactly one gets it; the other sees which seats were taken.
 - Promo codes from the Offers page, checked and applied on the server.
 - Price = ticket price × seats + **5% convenience fee** − promo discount. The server computes every amount; the browser only displays it.
@@ -35,9 +40,10 @@ Everything here runs on free tiers. Nothing needs a credit card.
 - Confirmation, cancellation and password-reset emails (free Ethereal test inbox by default, or Gmail).
 
 **Admins**
-- Manage movies, theaters and showtimes. The server refuses changes that would break existing bookings, such as deleting a movie that has bookings, rescheduling a showtime with sold seats, or overlapping showtimes on one screen.
+- Import real now-playing and upcoming movies (posters, cast, trailers) from TMDB with one click, and refresh daily (optional, free API key).
+- Manage movies, theaters and showtimes. Shows an admin creates are never touched by the automatic schedule. The server refuses changes that would break existing bookings, such as deleting a movie that has bookings, rescheduling a showtime with sold seats, or overlapping showtimes on one screen.
 - Cancelling a showtime refunds every booking for it automatically.
-- Dashboard and analytics from confirmed bookings: revenue, tickets, occupancy, top movies, demographics (from optional dates of birth), daily, weekly and monthly trends.
+- Dashboard and analytics that update live as bookings and cancellations happen, from confirmed bookings: revenue, tickets, occupancy, top movies, demographics (from optional dates of birth), daily, weekly and monthly trends.
 - Site settings, feature toggles (for example, turning online booking off), notification settings.
 
 **Not included:** SMS notifications, saved cards, ticket types (child, premium), loyalty points, and the guest checkout UI (all pages require login).
@@ -94,9 +100,10 @@ cd ../frontend && npm install
 
 | What | Where | Cost |
 |---|---|---|
-| MongoDB database | [MongoDB Atlas](https://www.mongodb.com/cloud/atlas/register): create a free **M0** cluster | Free, no card |
+| MongoDB database | Either [MongoDB Community Server](https://www.mongodb.com/try/download/community) on your machine (Compass is its free GUI), or [MongoDB Atlas](https://www.mongodb.com/cloud/atlas/register) with a free **M0** cluster | Free, no card |
 | Payments (test mode) | [Stripe](https://dashboard.stripe.com/register): sign up, stay in **Test mode** | Free, no card |
 | Stripe CLI (local webhooks) | [GitHub releases](https://github.com/stripe/stripe-cli/releases/latest): download `stripe_<version>_windows_x86_64.zip` (or the build for your OS) and unzip `stripe.exe` | Free |
+| Real movies (optional) | [TMDB](https://www.themoviedb.org/signup): sign up, then **Settings → API** and request a free developer key | Free, no card |
 | Email (optional) | Nothing to sign up for: [Ethereal](https://ethereal.email) test inboxes are created automatically. For real delivery, use a Gmail account with an App Password. | Free |
 
 ### 3. Configure the backend
@@ -116,12 +123,14 @@ Fill in `backend/.env` (each variable is described [below](#environment-variable
 
 ```bash
 cd backend
-npm run seed              # adds 12 movies, 2 theaters, 7 days of showtimes, 6 promos and the admin
+npm run seed              # adds 24 movies, 6 theaters, 7 days of showtimes, 6 promos and the admin
 ```
 
 `npm run seed` is safe to run again: it only adds what's missing. If a user with `ADMIN_EMAIL` already exists, it's promoted to admin. `npm run seed -- --reset` first deletes all movies, theaters, showtimes, **bookings** and promos (users are kept).
 
-Showtimes are created for the 7 days starting today. Re-run the seed later to add upcoming days.
+Showtimes are generated for the 7 days starting today. You don't need to re-run the seed later: the running server adds each new day by itself (see `AUTO_SCHEDULE_DAYS`).
+
+To show real current releases instead of (or next to) the sample films, set `TMDB_API_KEY` and restart the server, or click **Import from TMDB** on the admin Movies page. Imported movies get shows straight away. Only automatic shows that nobody has booked are reshuffled to make room for them.
 
 ### 5. Run it (three terminals)
 
@@ -156,7 +165,7 @@ All of these go in `backend/.env`. The file is git-ignored; `backend/.env.exampl
 
 | Variable | Required | What it is and where to get it (free) |
 |---|---|---|
-| `MONGODB_URI` | Yes | Atlas connection string. In Atlas: **Database → Connect → Drivers**, copy the `mongodb+srv://...` string and put your database user's password in it. Add a database name before the `?`, e.g. `...mongodb.net/flimflex?retryWrites=true&w=majority`. Under **Network Access**, allow your IP (or `0.0.0.0/0` for development). |
+| `MONGODB_URI` | Yes | Local MongoDB: `mongodb://127.0.0.1:27017/flimflex` (the database is created on first use). Atlas: the connection string. In Atlas: **Database → Connect → Drivers**, copy the `mongodb+srv://...` string and put your database user's password in it. Add a database name before the `?`, e.g. `...mongodb.net/flimflex?retryWrites=true&w=majority`. Under **Network Access**, allow your IP (or `0.0.0.0/0` for development). |
 | `JWT_SECRET` | Yes | At least 32 random characters, used to sign login tokens. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. Changing it logs everyone out. |
 | `JWT_EXPIRES_IN` | No | Token lifetime. Default `7d`. |
 | `ADMIN_EMAIL` | For seeding | Email of the admin account `npm run seed` creates or promotes. Users can never register as admins themselves. |
@@ -173,7 +182,11 @@ All of these go in `backend/.env`. The file is git-ignored; `backend/.env.exampl
 | `EMAIL_HOST` / `EMAIL_PORT` | For smtp | SMTP server and port (default 587). |
 | `EMAIL_FROM` | No | Sender shown on emails. Default `FlimFlex <no-reply@flimflex.local>`. |
 | `RATE_LIMIT` | No | `false` turns off API rate limiting (on by default; always off in tests). |
-| `SWEEP_INTERVAL_MS` | No | How often expired holds are cleaned up and their Stripe sessions closed. Default `30000`. |
+| `SWEEP_INTERVAL_MS` | No | How often expired holds are cleaned up and their Stripe sessions closed, and show statuses (scheduled → ongoing → completed) are updated. Default `30000`. |
+| `AUTO_SCHEDULE_DAYS` | No | Days of shows the server keeps generated ahead, today included. Default `7`. Checked at start-up and every hour. `0` turns the automatic schedule off (only admin-created shows). |
+| `TMDB_API_KEY` | No | Imports real movies from [TMDB](https://www.themoviedb.org). Free: create an account, open **Settings → API**, request a developer key, and paste either the **API Key** or the **API Read Access Token**. Without it, the app uses the movies in the database. |
+| `TMDB_REGION` | No | Country whose now-playing and upcoming lists are imported (ISO code). Default `IN`. |
+| `TMDB_SYNC_HOURS` | No | How often the server re-imports from TMDB. Default `24`. `0` = only when an admin clicks **Import from TMDB**. Restarts don't re-import if the last import is more recent than this. |
 
 The frontend reads one optional variable, `VITE_API_URL`, from `frontend/.env`. It defaults to `http://localhost:5000/api`.
 
@@ -220,7 +233,10 @@ The tests cover:
 - cancel-pending, the 2-hour cancellation rule, and refund-failure updates;
 - promo codes;
 - non-admins calling admin routes (401/403);
-- admin catalog rules and dashboard revenue.
+- admin catalog rules and dashboard revenue;
+- the automatic schedule (every active screen filled once, admin shows untouched, booked shows kept on rebuild, statuses, pricing) and hiding started shows;
+- real-time events over a real Socket.IO connection (catalog changes, seat counts, admin-only booking news that non-admins never receive);
+- TMDB import against a fake TMDB (field mapping, re-imports keep admin choices, duplicates adopted, bad keys).
 
 Frontend checks: `cd frontend && npx tsc --noEmit -p tsconfig.app.json && npm run build`.
 
@@ -243,6 +259,7 @@ Base URL `http://localhost:5000/api`. Authenticated routes need `Authorization: 
 | Payments | `POST /payments/checkout-session` (`{ bookingId }` → `{ url, sessionId, holdExpiresAt }`) · `POST /payments/stripe/webhook` (Stripe only; signed, raw body) |
 | Home | `GET /home` · `/home/featured` · `/home/now-playing` · `/home/genres` · `/home/promos` |
 | Admin dashboard | `GET /admin/dashboard/` + `stats`, `revenue`, `genres`, `theater-occupancy`, `top-movies`, `monthly-revenue`, `demographics`, `weekly-trends`, `daily-ticket-sales`, `movie-revenue`, `showtime-revenue`, `historical-revenue` |
+| Catalog (admin) | `GET /admin/catalog/status` · `POST /admin/catalog/import-tmdb` · `POST /admin/catalog/rebuild-schedule` |
 | Settings (admin) | `GET /settings` · `PUT /settings/general` · `/features` · `/notifications` · `/payment` · `POST /settings/reset` |
 
 Errors are JSON: `{ "message": "...", ... }`. Status codes:
@@ -253,7 +270,10 @@ Errors are JSON: `{ "message": "...", ... }`. Status codes:
 - `409`: conflict, e.g. a seat is taken (the body lists `unavailableSeats`);
 - `503`: payments not configured.
 
-**Socket.IO** (same origin as the API): the client emits `join_showtime` / `leave_showtime` with a showtime id. The server emits `seat_locked`, `seat_unlocked` and `seat_booked` with `{ showtimeId, seats }`.
+**Socket.IO** (same origin as the API). Sockets only receive events; every change goes through the REST API.
+- To everyone: `catalog_changed` `{ entity: movie|theater|showtime|promo, action, id? }` and `showtime_availability` `{ showtimeId, availableSeats, totalSeats }`.
+- To a showtime's room (the client emits `join_showtime` / `leave_showtime` with `{ showtimeId }`): `seat_locked`, `seat_unlocked` and `seat_booked` with `{ showtimeId, seats }`.
+- To admins only: `admin_stats_changed` `{ reason, showtimeId? }`. The socket must connect with an admin's token: `io(url, { auth: { token } })`.
 
 ---
 
@@ -261,22 +281,24 @@ Errors are JSON: `{ "message": "...", ... }`. Status codes:
 
 ```text
 backend/
-  server.js               starts the API, Socket.IO and the sweeper
+  server.js               starts the API, Socket.IO, the sweeper, the rolling schedule and the TMDB sync
   scripts/seed.js         sample data + admin from .env
-  seedData.js             the sample movies, theaters and schedule
+  seedData.js             the sample movies and theaters
   src/
     app.js                Express app (webhook route gets the raw body)
     config/               env loading and validation, MongoDB connection
     models/               User, Movie, Theater, Showtime (embedded seat map), Booking, Promo, Settings, WebhookEvent
     services/             seatService (atomic locks), bookingService (checkout, webhook, refunds),
-                          paymentService (Stripe), pricingService, emailService, analyticsService, socketService
+                          paymentService (Stripe), pricingService, emailService, analyticsService, socketService,
+                          scheduleService (rolling schedule, statuses), tmdbService (movie import)
     controllers/ routes/ validators/ middleware/
   test/                   node:test + supertest + mongodb-memory-server
 frontend/
   src/pages/              Index, movies (MovieDetails, SeatSelection, Checkout, BookingReturn, Confirmation),
                           theaters, showtimes, offers, profile, auth, admin/*
   src/components/         booking (SeatGrid, ShowtimeSelector), admin forms, layout, shadcn/ui
-  src/utils/              api.ts (all API calls), socket.ts, pricing.ts
+  src/utils/              api.ts (all API calls), socket.ts (live updates), pricing.ts
+  src/hooks/              use-live-refresh.ts (re-fetch a page when the server reports a change)
 ```
 
 ---
@@ -290,3 +312,6 @@ frontend/
 - **Loyalty points** aren't credited.
 - **Emails** go to an Ethereal test inbox unless you configure Gmail or SMTP.
 - **Showtime times are India Standard Time.**
+- **The automatic schedule is simple:** each screen shows one movie per day, rotating so every active movie gets shows during the week. Fine-tune it by adding shows by hand. A screen-day with any admin-made show is left entirely to the admin.
+- **TMDB data:** some films lack a synopsis or poster in English and are skipped. Runtimes missing for upcoming films are assumed to be 2 hours. TMDB is free for non-commercial use; a commercial launch needs a TMDB commercial agreement.
+- **Sample posters** for the films added in 2026 load from Wikipedia (upload.wikimedia.org). Kantara has no trailer link.

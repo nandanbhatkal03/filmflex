@@ -175,7 +175,10 @@ async function bookSeats(booking) {
     { _id: booking.showtimeId, $and: booking.seats.map((s) => seatFreeOrMine(s, booking.holder, now)) },
     { $set: set, $inc: { bookedCount: booking.seats.length } }
   );
-  if (r.matchedCount === 1) socket.seatsBooked(booking.showtimeId, booking.seats);
+  if (r.matchedCount === 1) {
+    socket.seatsBooked(booking.showtimeId, booking.seats);
+    await broadcastCounts(booking.showtimeId, 'booking_confirmed');
+  }
   return r.matchedCount === 1;
 }
 
@@ -190,8 +193,22 @@ async function unbookSeats(booking) {
     },
     { $unset: unset, $inc: { bookedCount: -booking.seats.length } }
   );
-  if (r.modifiedCount) socket.seatsUnlocked(booking.showtimeId, booking.seats);
+  if (r.modifiedCount) {
+    socket.seatsUnlocked(booking.showtimeId, booking.seats);
+    await broadcastCounts(booking.showtimeId, 'booking_cancelled');
+  }
   return r.modifiedCount === 1;
+}
+
+/** Tells every client the showtime's new seat count, and admins that the figures changed. */
+async function broadcastCounts(showtimeId, reason) {
+  try {
+    const st = await Showtime.findById(showtimeId).select('totalSeats bookedCount');
+    socket.availability(st);
+    socket.adminStatsChanged(reason, showtimeId);
+  } catch (err) {
+    console.error('[socket] count broadcast failed:', err.message); // never fail a booking over a notification
+  }
 }
 
 /** Seats of `seats` booked by `holder` (used by the reserve-seats check). */
