@@ -24,6 +24,8 @@ import {
   Loader2
 } from "lucide-react";
 import { adminMoviesAPI } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
+import CatalogSyncButton from "@/components/admin/CatalogSyncButton";
 import {
   Table,
   TableBody,
@@ -65,12 +67,14 @@ const ManageMovies: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [movies, setMovies] = useState<Movie[]>([]);
+  const { tick, isLiveUpdate } = useLiveRefresh(["movie"]);
   
   // Fetch movies from the API
   useEffect(() => {
+    const quiet = isLiveUpdate();
     const fetchMovies = async () => {
       try {
-        setIsLoading(true);
+        if (!quiet) setIsLoading(true);
         setError(null);
         const data = await adminMoviesAPI.getAll();
         
@@ -85,6 +89,7 @@ const ManageMovies: React.FC = () => {
         setMovies(formattedMovies);
       } catch (err) {
         console.error('Error fetching movies:', err);
+        if (quiet) return; // keep the list shown; the next update will retry
         setError('Failed to load movies. Please try again.');
       } finally {
         setIsLoading(false);
@@ -92,7 +97,7 @@ const ManageMovies: React.FC = () => {
     };
     
     fetchMovies();
-  }, []);
+  }, [tick]);
   
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
@@ -236,13 +241,16 @@ const ManageMovies: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h1 className="text-2xl font-bold text-white">Manage Movies</h1>
         
-        <Button 
-          className="bg-filmflex-primary hover:bg-filmflex-primary/90 w-full sm:w-auto"
-          onClick={() => setIsAddDialogOpen(true)}
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          Add New Movie
-        </Button>
+        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+          <CatalogSyncButton action="import-tmdb" />
+          <Button 
+            className="bg-filmflex-primary hover:bg-filmflex-primary/90 w-full sm:w-auto"
+            onClick={() => setIsAddDialogOpen(true)}
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            Add New Movie
+          </Button>
+        </div>
       </div>
       
       <Card className="bg-filmflex-dark border-white/10">

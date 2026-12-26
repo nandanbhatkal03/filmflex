@@ -35,6 +35,8 @@ import ShowtimeDialog from "@/components/admin/dialogs/ShowtimeDialog";
 import DeleteConfirmationDialog from "@/components/admin/dialogs/DeleteConfirmationDialog";
 import { ShowtimeFormData } from "@/components/admin/forms/ShowtimeForm";
 import { adminShowtimesAPI, apiErrorMessage } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
+import CatalogSyncButton from "@/components/admin/CatalogSyncButton";
 import { format, parseISO } from "date-fns";
 
 interface Showtime {
@@ -69,12 +71,14 @@ const ManageShowtimes: React.FC = () => {
   const [showtimes, setShowtimes] = useState<Showtime[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>("");
+  const { tick, isLiveUpdate } = useLiveRefresh(["showtime", "availability", "movie", "theater"]);
   
   // Fetch showtimes from the backend
   useEffect(() => {
+    const quiet = isLiveUpdate();
     const fetchShowtimes = async () => {
       try {
-        setIsLoading(true);
+        if (!quiet) setIsLoading(true);
         
         // Check if admin token exists
         const adminToken = localStorage.getItem('adminToken');
@@ -94,6 +98,7 @@ const ManageShowtimes: React.FC = () => {
         }
       } catch (err: any) {
         console.error("Error fetching showtimes:", err);
+        if (quiet) return; // keep the list shown; the next update will retry
         if (err?.response?.status === 401) {
           setError("You are not authorized to view this page. Please log in as an admin.");
           toast.error("Authentication failed");
@@ -107,7 +112,7 @@ const ManageShowtimes: React.FC = () => {
     };
 
     fetchShowtimes();
-  }, []);
+  }, [tick]);
 
   const getStatusBadgeClass = (status?: string) => {
     if (!status) return 'bg-gray-500/20 text-gray-500';
@@ -204,10 +209,13 @@ const ManageShowtimes: React.FC = () => {
               Add, edit, or remove showtimes for movies across theaters.
             </CardDescription>
           </div>
-          <Button onClick={() => setIsAddDialogOpen(true)}>
-            <Plus className="h-4 w-4 mr-2" />
-            Add Showtime
-          </Button>
+          <div className="flex gap-2">
+            <CatalogSyncButton action="rebuild-schedule" />
+            <Button onClick={() => setIsAddDialogOpen(true)}>
+              <Plus className="h-4 w-4 mr-2" />
+              Add Showtime
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           <div className="flex items-center gap-4 mb-6">

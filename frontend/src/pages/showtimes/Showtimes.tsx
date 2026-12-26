@@ -22,6 +22,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { theatersAPI, showtimesAPI } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
 
 // Define interfaces for the data types
 interface Theater {
@@ -59,6 +60,7 @@ interface TheaterShowtimes {
 }
 
 const Showtimes: React.FC = () => {
+  const { tick, isLiveUpdate } = useLiveRefresh(["showtime", "theater", "movie", "availability"]);
   const [theaters, setTheaters] = useState<Theater[]>([]);
   const [searchParams] = useSearchParams();
   const [selectedTheater, setSelectedTheater] = useState<string | null>(searchParams.get("theater"));
@@ -82,7 +84,7 @@ const Showtimes: React.FC = () => {
     };
     
     fetchTheaters();
-  }, []);
+  }, [tick]);
 
   // Fetch available dates
   useEffect(() => {
@@ -96,13 +98,14 @@ const Showtimes: React.FC = () => {
     };
     
     fetchAvailableDates();
-  }, []);
+  }, [tick]);
 
   // Fetch showtimes when date or selected theater changes
   useEffect(() => {
+    const quiet = isLiveUpdate();
     const fetchShowtimes = async () => {
       try {
-        setLoading(true);
+        if (!quiet) setLoading(true);
         const formattedDate = format(selectedDate, 'yyyy-MM-dd');
         
         // Prepare params for the API call
@@ -142,14 +145,14 @@ const Showtimes: React.FC = () => {
         setError("");
       } catch (err) {
         console.error("Error fetching showtimes:", err);
-        setError("Failed to load showtimes. Please try again later.");
+        if (!quiet) setError("Failed to load showtimes. Please try again later.");
       } finally {
         setLoading(false);
       }
     };
     
     fetchShowtimes();
-  }, [selectedDate, selectedTheater, searchQuery]);
+  }, [selectedDate, selectedTheater, searchQuery, tick]);
 
   return (
     <div className="container mx-auto py-6 px-4">

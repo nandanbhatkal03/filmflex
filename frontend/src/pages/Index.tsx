@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import MovieCard from "@/components/movies/MovieCard";
 import { Search, IndianRupee, Loader2 } from "lucide-react";
 import { homeAPI } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
 
 // Import MovieCardProps type from the MovieCard component
 interface MovieCardProps {
@@ -47,12 +48,14 @@ const Index: React.FC = () => {
   const [promos, setPromos] = useState<Promo[]>([]);
   const [activeGenre, setActiveGenre] = useState("All");
   const [filteredMovies, setFilteredMovies] = useState<Movie[]>([]);
+  const { tick, isLiveUpdate } = useLiveRefresh(["movie", "promo"]);
 
   // Fetch data from backend
   useEffect(() => {
+    const quiet = isLiveUpdate(); // a live update refreshes in place, without the spinner
     const fetchHomeData = async () => {
       try {
-        setLoading(true);
+        if (!quiet) setLoading(true);
         const data = await homeAPI.getHomeData();
         
         // Process movie data to ensure compatibility with MovieCard component
@@ -84,14 +87,14 @@ const Index: React.FC = () => {
         setError(null);
       } catch (err) {
         console.error('Error fetching home data:', err);
-        setError('Failed to load home page data. Please try again later.');
+        if (!quiet) setError('Failed to load home page data. Please try again later.');
       } finally {
         setLoading(false);
       }
     };
     
     fetchHomeData();
-  }, []);
+  }, [tick]);
   
   // Filter movies when activeGenre changes
   useEffect(() => {

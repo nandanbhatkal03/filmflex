@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar, Clock, Film, Star, Ticket, IndianRupee, Loader2 } from "lucide-react";
 import ShowtimeSelector, { SelectableShowtime } from "@/components/booking/ShowtimeSelector";
 import { moviesAPI, showtimesAPI } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
 
 // Define interfaces for our data types
 interface Movie {
@@ -34,12 +35,15 @@ const MovieDetails: React.FC = () => {
   const [selectedShowtimeId, setSelectedShowtimeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // New shows, seat counts and started shows (which drop off the list) update live.
+  const { tick, isLiveUpdate } = useLiveRefresh(["movie", "showtime", "availability"]);
   
   // Fetch movie details
   useEffect(() => {
+    const quiet = isLiveUpdate();
     const fetchMovieDetails = async () => {
       try {
-        setLoading(true);
+        if (!quiet) setLoading(true);
         if (!id) return;
         
         const movieData = await moviesAPI.getById(id);
@@ -48,18 +52,22 @@ const MovieDetails: React.FC = () => {
         // Fetch showtimes for this movie
         const showtimesData = await showtimesAPI.getAll({ movieId: id });
         setShowtimes(showtimesData);
+        // Drop the selection if that show is gone (started, cancelled or sold out).
+        setSelectedShowtimeId((sel) =>
+          sel && showtimesData.some((s: SelectableShowtime) => s._id === sel && s.availableSeats > 0) ? sel : null
+        );
         
         setError("");
       } catch (err) {
         console.error("Error fetching movie details:", err);
-        setError("Failed to load movie details. Please try again later.");
+        if (!quiet) setError("Failed to load movie details. Please try again later.");
       } finally {
         setLoading(false);
       }
     };
     
     fetchMovieDetails();
-  }, [id]);
+  }, [id, tick]);
   
   if (loading) {
     return (

@@ -33,6 +33,7 @@ import TheaterDialog from "@/components/admin/dialogs/TheaterDialog";
 import DeleteConfirmationDialog from "@/components/admin/dialogs/DeleteConfirmationDialog";
 import { TheaterFormData } from "@/components/admin/forms/TheaterForm";
 import { adminTheatersAPI } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
 
 interface Theater {
   _id: string;
@@ -71,12 +72,14 @@ const ManageTheaters: React.FC = () => {
   const [theaters, setTheaters] = useState<Theater[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>("");
+  const { tick, isLiveUpdate } = useLiveRefresh(["theater"]);
   
   // Fetch theaters from the backend
   useEffect(() => {
+    const quiet = isLiveUpdate();
     const fetchTheaters = async () => {
       try {
-        setIsLoading(true);
+        if (!quiet) setIsLoading(true);
         
         // Check if admin token exists
         const adminToken = localStorage.getItem('adminToken');
@@ -96,6 +99,7 @@ const ManageTheaters: React.FC = () => {
         }
       } catch (err: any) {
         console.error("Error fetching theaters:", err);
+        if (quiet) return; // keep the list shown; the next update will retry
         if (err?.response?.status === 401) {
           setError("You are not authorized to view this page. Please log in as an admin.");
           toast.error("Authentication failed");
@@ -109,7 +113,7 @@ const ManageTheaters: React.FC = () => {
     };
 
     fetchTheaters();
-  }, []);
+  }, [tick]);
   
   const getStatusBadgeClass = (status: string) => {
     switch (status) {

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { theatersAPI } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
 
 // Theater interface
 interface Theater {
@@ -129,25 +130,27 @@ const Theaters: React.FC = () => {
   const [theaters, setTheaters] = useState<Theater[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const { tick, isLiveUpdate } = useLiveRefresh(["theater"]);
   
   // Fetch theaters from API
   useEffect(() => {
+    const quiet = isLiveUpdate();
     const fetchTheaters = async () => {
       try {
-        setLoading(true);
+        if (!quiet) setLoading(true);
         const data = await theatersAPI.getAll({ status: 'active' });
         setTheaters(data);
         setError("");
       } catch (err) {
         console.error("Error fetching theaters:", err);
-        setError("Failed to load theaters. Please try again later.");
+        if (!quiet) setError("Failed to load theaters. Please try again later.");
       } finally {
         setLoading(false);
       }
     };
     
     fetchTheaters();
-  }, []);
+  }, [tick]);
   
   // Filter theaters based on search query
   const filteredTheaters = theaters.filter(theater =>

@@ -23,6 +23,7 @@ import {
   Cell,
 } from "recharts";
 import { adminDashboardAPI, apiErrorMessage } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -162,9 +163,12 @@ const Analytics: React.FC = () => {
     }
   };
 
+  const { tick, isLiveUpdate } = useLiveRefresh(["stats", "movie", "theater", "showtime"], 1500);
+
   useEffect(() => {
+    const quiet = isLiveUpdate();
     const fetchData = async () => {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(null);
       const [monthly, topMovies, occupancy, demographics, weekly, stats] = await Promise.allSettled([
         adminDashboardAPI.getMonthlyRevenue(),
@@ -201,18 +205,18 @@ const Analytics: React.FC = () => {
     };
 
     fetchData();
-  }, []);
+  }, [tick]);
 
   // Refetch daily ticket sales and movie revenue when date range changes
   useEffect(() => {
     fetchDailyTicketSales();
     fetchMovieRevenueData();
-  }, [startDate, endDate]);
+  }, [startDate, endDate, tick]);
   
   // Refetch showtime revenue when selected date changes
   useEffect(() => {
     fetchShowtimeRevenueData();
-  }, [selectedDate]);
+  }, [selectedDate, tick]);
 
   // Show loading state
   if (loading) {

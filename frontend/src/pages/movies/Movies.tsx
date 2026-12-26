@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import MovieCard from "@/components/movies/MovieCard";
 import { moviesAPI } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
 import { Loader2 } from "lucide-react";
 // Available filters
 const filters = [
@@ -39,12 +40,14 @@ const Movies: React.FC = () => {
   const [genres, setGenres] = useState<string[]>(["All"]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const { tick, isLiveUpdate } = useLiveRefresh(["movie"]);
   
   // Fetch movies and genres from API
   useEffect(() => {
+    const quiet = isLiveUpdate();
     const fetchMovies = async () => {
       try {
-        setLoading(true);
+        if (!quiet) setLoading(true);
         const params: any = {};
         
         if (activeFilter && activeFilter !== "top_rated") {
@@ -60,14 +63,14 @@ const Movies: React.FC = () => {
         setError("");
       } catch (err) {
         console.error("Error fetching movies:", err);
-        setError("Failed to load movies. Please try again later.");
+        if (!quiet) setError("Failed to load movies. Please try again later.");
       } finally {
         setLoading(false);
       }
     };
     
     fetchMovies();
-  }, [activeFilter, activeGenre]);
+  }, [activeFilter, activeGenre, tick]);
   
   // Fetch genres
   useEffect(() => {
@@ -81,7 +84,7 @@ const Movies: React.FC = () => {
     };
     
     fetchGenres();
-  }, []);
+  }, [tick]);
   
   // Filter movies based on search query
   const filteredMovies = movies.filter(movie => {

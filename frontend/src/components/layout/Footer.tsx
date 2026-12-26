@@ -102,6 +102,14 @@ const Footer: React.FC = () => {
           <p className="text-gray-400 text-sm">
             &copy; {new Date().getFullYear()} FilmFlex. All rights reserved.
           </p>
+          {/* Required by TMDB's API terms when movie data is imported from TMDB. */}
+          <p className="text-gray-500 text-xs mt-2">
+            Movie data and images may come from{" "}
+            <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-300">
+              TMDB
+            </a>
+            . This product uses the TMDB API but is not endorsed or certified by TMDB.
+          </p>
         </div>
       </div>
     </footer>

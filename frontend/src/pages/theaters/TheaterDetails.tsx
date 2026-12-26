@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { format } from "date-fns";
 import { theatersAPI } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
 
 // Theater and Showtime interfaces
 interface Theater {
@@ -77,6 +78,7 @@ const TheaterDetails: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [date, setDate] = useState<Date>(new Date());
+  const { tick, isLiveUpdate } = useLiveRefresh(["theater", "showtime", "movie", "availability"]);
   
   // Get hash from URL to auto-select the showtimes tab
   useEffect(() => {
@@ -87,11 +89,12 @@ const TheaterDetails: React.FC = () => {
   
   // Fetch theater details
   useEffect(() => {
+    const quiet = isLiveUpdate();
     const fetchTheaterDetails = async () => {
       if (!id) return;
       
       try {
-        setLoading(true);
+        if (!quiet) setLoading(true);
         const theaterData = await theatersAPI.getById(id);
         setTheater(theaterData);
         setError("");
@@ -104,14 +107,14 @@ const TheaterDetails: React.FC = () => {
         }
       } catch (err) {
         console.error("Error fetching theater details:", err);
-        setError("Failed to load theater details. Please try again later.");
+        if (!quiet) setError("Failed to load theater details. Please try again later.");
       } finally {
         setLoading(false);
       }
     };
     
     fetchTheaterDetails();
-  }, [id, date]);
+  }, [id, date, tick]);
   
   // Handle navigation to booking page
   const handleBooking = (movieId: string, showtimeId: string) => {

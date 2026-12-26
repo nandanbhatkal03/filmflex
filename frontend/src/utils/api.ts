@@ -331,6 +331,16 @@ export const adminMoviesAPI = {
   }
 };
 
+// Admin: TMDB import and the automatic schedule
+export type CatalogStatus = { tmdbConfigured: boolean; tmdbRegion: string; tmdbSyncHours: number; autoScheduleDays: number };
+export const adminCatalogAPI = {
+  getStatus: async (): Promise<CatalogStatus> => (await api.get('/admin/catalog/status')).data,
+  /** Imports now-playing and upcoming movies from TMDB, then gives them shows. */
+  importTmdb: async () => (await api.post('/admin/catalog/import-tmdb', {}, { timeout: 120000 })).data,
+  /** Regenerates automatic shows that nobody has booked, so new movies get screen time. */
+  rebuildSchedule: async () => (await api.post('/admin/catalog/rebuild-schedule')).data,
+};
+
 // Admin Dashboard API
 export const adminDashboardAPI = {
   getRevenueData: async () => {

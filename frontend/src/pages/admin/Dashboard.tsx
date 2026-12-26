@@ -31,6 +31,7 @@ import {
   Cell,
 } from "recharts";
 import { adminDashboardAPI } from "@/utils/api";
+import { useLiveRefresh } from "@/hooks/use-live-refresh";
 import { useToast } from "@/components/ui/use-toast";
 
 const Dashboard: React.FC = () => {
@@ -53,9 +54,9 @@ const Dashboard: React.FC = () => {
   };
 
   // Function to fetch dashboard data
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (quiet = false) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       
       // Fetch stats with error handling
       try {
@@ -117,6 +118,7 @@ const Dashboard: React.FC = () => {
       
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
+      if (quiet) return;
       toast({
         title: "Error",
         description: "Failed to load dashboard data",
@@ -127,16 +129,21 @@ const Dashboard: React.FC = () => {
     }
   };
   
-  // Use effect to fetch data on component mount
+  // Bookings, cancellations and catalog changes refresh the figures live.
+  const { tick, isLiveUpdate } = useLiveRefresh(["stats", "movie", "theater", "showtime"]);
   useEffect(() => {
-    fetchDashboardData();
-  }, [toast]);
+    fetchDashboardData(isLiveUpdate());
+  }, [toast, tick]);
 
   return (
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-white">Dashboard</h1>
         <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1.5 text-xs text-green-400 mr-3" title="Figures update automatically when bookings change">
+            <span className="h-2 w-2 rounded-full bg-green-400 animate-pulse" />
+            Live
+          </span>
           <Calendar className="h-4 w-4 text-gray-400" />
           <span className="text-sm text-gray-400">
             {new Date().toLocaleDateString("en-US", {
@@ -156,7 +163,7 @@ const Dashboard: React.FC = () => {
         <div className="flex flex-col items-center justify-center py-20">
           <div className="text-red-500 mb-4">Failed to load dashboard data</div>
           <button 
-            onClick={fetchDashboardData}
+            onClick={() => fetchDashboardData()}
             className="px-4 py-2 bg-filmflex-primary text-white rounded-md hover:bg-filmflex-primary/80 transition-colors"
           >
             Retry
