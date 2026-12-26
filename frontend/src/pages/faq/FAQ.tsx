@@ -39,7 +39,7 @@ const FAQ: React.FC = () => {
       },
       {
         question: "How do I get a refund for my tickets?",
-        answer: "When you cancel at least 2 hours before showtime, the full amount, including the convenience fee, is refunded through Razorpay to your original payment method. Banks usually take 5-7 business days to show it. If a show is cancelled by the theater, every booking for it is refunded automatically."
+        answer: "When you cancel at least 2 hours before showtime, the full amount, including the convenience fee, is refunded through Stripe to the card you paid with. Banks usually take 5-10 business days to show it. If a show is cancelled by the theater, every booking for it is refunded automatically."
       }
     ],
     account: [
@@ -59,15 +59,15 @@ const FAQ: React.FC = () => {
     payments: [
       {
         question: "Which payment methods are accepted?",
-        answer: "Payments are handled by Razorpay, which supports cards, UPI, net banking and wallets."
+        answer: "Payments are handled by Stripe Checkout. Credit and debit cards are accepted."
       },
       {
         question: "Is my payment information secure?",
-        answer: "Yes. You enter your payment details in Razorpay's secure checkout, not on FilmFlex, so we never see or store your card or UPI details. We only keep the Razorpay payment reference for your booking."
+        answer: "Yes. You enter your card details on Stripe's secure checkout page, not on FilmFlex, so we never see or store them. We only keep Stripe's payment reference for your booking."
       },
       {
         question: "Can I save my payment methods for future bookings?",
-        answer: "FilmFlex doesn't store payment methods. Razorpay's checkout may offer to remember your details on your device."
+        answer: "FilmFlex doesn't store payment methods. Stripe's checkout may offer to save your card with Stripe Link for faster payments."
       }
     ],
     tickets: [

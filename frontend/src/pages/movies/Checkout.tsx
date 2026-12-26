@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { bookingsAPI, profileAPI, showtimesAPI, apiErrorMessage } from '@/utils/api';
-import { openRazorpayCheckout, RazorpaySuccess } from '@/utils/razorpay';
 import {
   CreditCard,
   Loader2,
@@ -69,6 +68,7 @@ const formatCountdown = (ms: number) => {
 
 const Checkout = () => {
   const navigate = useNavigate();
+  const { id: movieId } = useParams();
   const [info] = useState<BookingInfo | null>(readBookingInfo);
   const [customer, setCustomer] = useState({ name: '', email: '', phone: '' });
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -148,24 +148,6 @@ const Checkout = () => {
     navigate(-1);
   };
 
-  const onPaid = async (bookingId: string, payment: RazorpaySuccess) => {
-    try {
-      const confirmed = await bookingsAPI.confirmBooking(bookingId, {
-        paymentId: payment.razorpay_payment_id,
-        orderId: payment.razorpay_order_id,
-        signature: payment.razorpay_signature,
-      });
-      sessionStorage.removeItem('bookingInfo');
-      localStorage.removeItem('appliedOffer');
-      toast.success('Payment successful! Your booking is confirmed.');
-      navigate(`/confirmation/${confirmed.confirmationCode}`);
-    } catch (err: any) {
-      toast.error(apiErrorMessage(err, 'Your payment went through, but we could not confirm the booking. Please contact support with your payment ID.'), { duration: 15000 });
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
   const handlePayment = async () => {
     if (!info) return;
     if (!customer.name.trim() || !customer.email.trim() || !customer.phone.trim()) {
@@ -184,18 +166,17 @@ const Checkout = () => {
         customerDetails: { name: customer.name.trim(), email: customer.email.trim(), phone: customer.phone.trim() },
         promoCode: promoCode || null,
       });
-      await openRazorpayCheckout(
-        pending.bookingId,
-        { movie: info.movieTitle, customerName: customer.name, customerEmail: customer.email, customerPhone: customer.phone },
-        (payment) => onPaid(pending.bookingId, payment),
-        (reason) => {
-          // The pending booking is kept: paying again replaces it while the seats are still held.
-          toast.error(`${reason} Your seats stay held until the timer runs out.`);
-          setIsProcessing(false);
-        }
-      );
+      const checkout = await bookingsAPI.createCheckoutSession(pending.bookingId);
+      // Remembered for the return page (/booking/return), which waits for the webhook.
+      sessionStorage.setItem('pendingCheckout', JSON.stringify({
+        bookingId: pending.bookingId,
+        movieId,
+        movieTitle: info.movieTitle,
+        holdExpiresAt: checkout.holdExpiresAt,
+      }));
+      window.location.assign(checkout.url); // Stripe's hosted payment page
     } catch (err: any) {
-      toast.error(err?.response ? apiErrorMessage(err, 'Could not start the payment.') : err.message);
+      toast.error(apiErrorMessage(err, 'Could not start the payment.'));
       setIsProcessing(false);
     }
   };
@@ -264,8 +245,11 @@ const Checkout = () => {
             <div className="flex items-center gap-3 p-3 rounded-lg border border-filmflex-primary/40">
               <CreditCard className="h-5 w-5 text-filmflex-primary" />
               <div>
-                <p className="text-white">Razorpay</p>
-                <p className="text-sm text-gray-400">Pay securely with UPI, cards, net banking or wallets. Card details are entered in Razorpay's window, never on this site.</p>
+                <p className="text-white">Card payment with Stripe</p>
+                <p className="text-sm text-gray-400">
+                  You'll be taken to Stripe's secure checkout page; card details are never entered on this site.
+                  Your seats are held for 5 minutes from when you click Pay, so please complete the payment promptly.
+                </p>
               </div>
             </div>
           </div>
@@ -339,9 +323,9 @@ const Checkout = () => {
             className="w-full mt-6 bg-filmflex-primary hover:bg-filmflex-primary/90"
           >
             {isProcessing ? (
-              <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Processing...</>
+              <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Opening Stripe...</>
             ) : (
-              <>Pay {quote ? `₹${quote.totalAmount.toLocaleString('en-IN')}` : ''}</>
+              <>Pay {quote ? `₹${quote.totalAmount.toLocaleString('en-IN')}` : ''} with Stripe</>
             )}
           </Button>
           <Button variant="ghost" onClick={releaseAndGoBack} disabled={isProcessing} className="w-full mt-2 text-gray-400">

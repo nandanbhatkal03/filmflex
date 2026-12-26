@@ -21,6 +21,7 @@ import MovieDetails from "./pages/movies/MovieDetails";
 import SeatSelection from "./pages/movies/SeatSelection";
 import Checkout from "./pages/movies/Checkout";
 import Confirmation from "./pages/movies/Confirmation";
+import BookingReturn from "./pages/movies/BookingReturn";
 import Profile from "./pages/profile/Profile";
 import Logout from "./pages/auth/Logout";
 
@@ -69,6 +70,7 @@ const App = () => (
                 <Route path="/movies/:id/booking" element={<SeatSelection />} />
                 <Route path="/movies/:id/checkout" element={<Checkout />} />
                 <Route path="/confirmation/:id" element={<Confirmation />} />
+                <Route path="/booking/return" element={<BookingReturn />} />
                 <Route path="/theaters" element={<Theaters />} />
                 <Route path="/theaters/:id" element={<TheaterDetails />} />
                 <Route path="/showtimes" element={<Showtimes />} />

@@ -258,16 +258,16 @@ export const bookingsAPI = {
     return response.data;
   },
   
-  // Create a pending booking for Razorpay payment flow
+  // Create a pending booking; it is paid on Stripe Checkout and confirmed by the server's webhook
   createPendingBooking: async (bookingData: any) => {
     const response = await api.post('/bookings/pending', bookingData);
     return response.data;
   },
   
-  // Confirm a booking after successful Razorpay payment
-  confirmBooking: async (bookingId: string, paymentDetails: any) => {
-    const response = await api.put(`/bookings/${bookingId}/confirm`, paymentDetails);
-    return response.data;
+  // Start (or resume) Stripe Checkout for a pending booking. Returns { url, sessionId, holdExpiresAt }.
+  createCheckoutSession: async (bookingId: string) => {
+    const response = await api.post('/payments/checkout-session', { bookingId });
+    return response.data as { url: string; sessionId: string; holdExpiresAt: string; bookingId: string };
   },
   
   // Cancel a pending booking if payment fails or is cancelled

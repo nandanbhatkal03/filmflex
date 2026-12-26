@@ -540,7 +540,7 @@ const Settings: React.FC = () => {
                   <p>Subtotal = ticket price × number of seats</p>
                   <p>Convenience fee = {paymentSettings.convenienceFeePercent ?? CONVENIENCE_FEE_PERCENT}% of the subtotal, rounded to the nearest rupee</p>
                   <p>Total = subtotal + convenience fee − promo discount (if any). No separate tax is added.</p>
-                  <p>Payments go through Razorpay in test mode. Refunds for cancellations are issued in full.</p>
+                  <p>Payments go through Stripe Checkout in test mode and are confirmed by Stripe's signed webhook. Refunds for cancellations are issued in full.</p>
                 </div>
               </div>
             </CardContent>

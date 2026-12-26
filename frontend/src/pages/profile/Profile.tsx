@@ -21,8 +21,6 @@ import {
   Shield,
   LogOut,
   IndianRupee,
-  Trash2,
-  Plus,
   Eye,
   EyeOff,
   Ticket
@@ -80,7 +78,6 @@ const Profile: React.FC = () => {
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [bookings, setBookings] = useState<any[]>([]);
   // Define payment methods list as an empty array to avoid undefined errors
-  const paymentMethodsList: any[] = [];
 
   // Fetch profile data from API
   useEffect(() => {
@@ -476,46 +473,16 @@ const Profile: React.FC = () => {
                 {/* Payment Methods */}
                 <Card className="border-white/10 bg-filmflex-dark">
                   <CardHeader>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-2">
-                        <CreditCard className="h-5 w-5 text-filmflex-primary" />
-                        <CardTitle>Payment Methods</CardTitle>
-                      </div>
-                      <Button size="sm" className="bg-filmflex-primary hover:bg-filmflex-primary/90">
-                        <Plus className="h-4 w-4 mr-2" />
-                        Add Method
-                      </Button>
+                    <div className="flex items-center space-x-2">
+                      <CreditCard className="h-5 w-5 text-filmflex-primary" />
+                      <CardTitle>Payment Methods</CardTitle>
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <div className="space-y-3">
-                      {paymentMethodsList && paymentMethodsList.length > 0 ? (
-                        paymentMethodsList.map((method, index) => (
-                          <div key={index} className="p-3 border border-white/10 rounded-lg flex justify-between items-center">
-                            <div className="flex items-center space-x-3">
-                              <CreditCard className="h-5 w-5 text-filmflex-primary" />
-                              <div>
-                                <p className="font-medium">{method.cardName || 'Card'}</p>
-                                <p className="text-sm text-gray-400">**** **** **** {method.lastFour || '1234'}</p>
-                              </div>
-                            </div>
-                            <Button variant="ghost" size="sm">
-                              <Trash2 className="h-4 w-4 text-red-500" />
-                            </Button>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="text-center py-6">
-                          <div className="flex justify-center mb-4">
-                            <CreditCard className="h-12 w-12 text-gray-400" />
-                          </div>
-                          <p className="text-gray-400">No payment methods available</p>
-                          <Button className="mt-4 bg-filmflex-primary hover:bg-filmflex-primary/90">
-                            Add Payment Method
-                          </Button>
-                        </div>
-                      )}
-                    </div>
+                    <p className="text-sm text-gray-400">
+                      FilmFlex doesn't store cards. You pay on Stripe's secure checkout page each time you book,
+                      and refunds go back to the card you paid with.
+                    </p>
                   </CardContent>
                 </Card>
 
