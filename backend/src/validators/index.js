@@ -195,13 +195,8 @@ const quoteBody = z.object({
   seats: seatList,
   promoCode: z.string().trim().max(30).optional().nullable(),
 });
-const confirmBooking = z.object({
-  paymentId: z.string().min(1).max(100),
-  orderId: z.string().min(1).max(100),
-  signature: z.string().min(1).max(200),
-});
 const codeParams = z.object({ code: z.string().trim().toUpperCase().regex(/^FLX-[A-Z0-9]{8}$/, 'Invalid confirmation code') });
-const orderBody = z.object({ bookingId: objectId });
+const checkoutBody = z.object({ bookingId: objectId });
 
 // ---------- settings ----------
 const generalSettings = z.object({
@@ -236,7 +231,7 @@ const notificationSettings = z.object({
 });
 const paymentSettings = z.object({
   paymentSettings: z.object({
-    currency: z.literal('INR', { message: 'Only INR is supported (Razorpay)' }),
+    currency: z.literal('INR', { message: 'Only INR is supported' }),
   }).passthrough(),
 });
 
@@ -246,6 +241,6 @@ module.exports = {
   createMovie, updateMovie, movieQuery,
   createTheater, updateTheater, theaterQuery, theaterShowtimesQuery,
   createShowtime, updateShowtime, showtimeQuery, dateRangeQuery, optionalDateRangeQuery, seatsBody,
-  createBooking, quoteBody, confirmBooking, orderBody,
+  createBooking, quoteBody, checkoutBody,
   generalSettings, featureSettings, notificationSettings, paymentSettings,
 };

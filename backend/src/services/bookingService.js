@@ -3,6 +3,8 @@ const Showtime = require('../models/Showtime');
 const Theater = require('../models/Theater');
 const Movie = require('../models/Movie');
 const Settings = require('../models/Settings');
+const WebhookEvent = require('../models/WebhookEvent');
+const mongoose = require('mongoose');
 const ApiError = require('../utils/ApiError');
 const { config } = require('../config/env');
 const { confirmationCode, randomToken, sha256, safeEqual } = require('../utils/tokens');
@@ -80,10 +82,7 @@ async function createPending(body, actor) {
   const price = await pricing.quote({ showtime, seatCount: seatIds.length, promoCode: body.promoCode, isMember: !guest });
 
   // A retried checkout replaces this holder's earlier pending booking for these seats.
-  await Booking.updateMany(
-    { holder, showtimeId: showtime._id, status: 'pending', seats: { $in: seatIds } },
-    { $set: { status: 'cancelled', cancelReason: 'replaced', cancelledAt: new Date() } }
-  );
+  await voidPending({ holder, showtimeId: showtime._id, seats: { $in: seatIds } }, 'replaced');
 
   const guestToken = guest ? randomToken(24) : null;
   const doc = {
@@ -103,7 +102,7 @@ async function createPending(body, actor) {
     customerName: body.customerDetails.name,
     customerEmail: body.customerDetails.email,
     customerPhone: body.customerDetails.phone,
-    paymentMethod: 'razorpay', // the client's label is ignored; Razorpay handles every method
+    paymentMethod: 'stripe', // the client's label is ignored; Stripe Checkout handles payment
     status: 'pending',
     expiresAt: holdUntil,
   };
@@ -123,52 +122,110 @@ async function createPending(body, actor) {
   return out;
 }
 
-async function createOrder(bookingId, actor) {
-  const booking = await loadForActor(bookingId, actor, { allowAdmin: false });
-  if (booking.status !== 'pending') throw ApiError.conflict(`This booking is ${booking.status}; it can't be paid.`);
-  if (booking.expiresAt && booking.expiresAt <= new Date()) {
-    throw ApiError.conflict('Your seat hold has expired. Please select your seats again.');
+/**
+ * Marks matching pending bookings cancelled and closes their Stripe Checkout
+ * sessions so they can't be paid any more. If a customer pays one anyway in
+ * the same instant, the webhook sees the cancelled booking and refunds it.
+ */
+async function voidPending(filter, reason) {
+  const list = await Booking.find({ ...filter, status: 'pending' }).select('payment');
+  if (!list.length) return 0;
+  await Booking.updateMany(
+    { _id: { $in: list.map((b) => b._id) }, status: 'pending' },
+    { $set: { status: 'cancelled', cancelReason: reason, cancelledAt: new Date() } }
+  );
+  for (const b of list) {
+    if (b.payment && b.payment.sessionId && b.payment.status === 'open') {
+      const st = await payments.expireCheckoutSession(b.payment.sessionId);
+      if (st === 'expired') await Booking.updateOne({ _id: b._id }, { $set: { 'payment.status': 'expired' } });
+    }
   }
-  const amountPaise = booking.totalAmount * 100;
-  if (!booking.payment || !booking.payment.orderId) {
-    const order = await payments.createOrder({
-      amountPaise,
-      receipt: String(booking._id),
-      notes: { bookingId: String(booking._id), confirmationCode: booking.confirmationCode },
-    });
-    // Only the first order is kept if two requests race.
-    await Booking.updateOne(
-      { _id: booking._id, 'payment.orderId': { $exists: false } },
-      { $set: { 'payment.orderId': order.id, 'payment.amount': amountPaise, 'payment.status': 'created' } }
-    );
-  }
-  const fresh = await Booking.findById(booking._id);
-  return { id: fresh.payment.orderId, amount: amountPaise, currency: 'INR', keyId: payments.keyId(), bookingId: fresh._id };
+  return list.length;
 }
 
-const VERIFY_FAILED = 'Payment verification failed';
+function returnUrls(bookingId) {
+  const base = config.frontendUrls[0];
+  return {
+    // {CHECKOUT_SESSION_ID} is filled in by Stripe.
+    successUrl: `${base}/booking/return?booking=${bookingId}&session_id={CHECKOUT_SESSION_ID}`,
+    cancelUrl: `${base}/booking/return?booking=${bookingId}&cancelled=1`,
+  };
+}
 
-async function verifyPayment(booking, { paymentId, orderId, signature }) {
-  if (!booking.payment || !booking.payment.orderId || orderId !== booking.payment.orderId) {
-    throw ApiError.badRequest(VERIFY_FAILED, { reason: 'order_mismatch' });
+/**
+ * Starts (or resumes) Stripe Checkout for a pending booking.
+ *
+ * Seat hold vs. session lifetime: Stripe sessions must live at least 30
+ * minutes, but seats are held for 5. Opening the payment page renews the hold
+ * once, to a fresh 5 minutes. The session itself is created with a 31-minute
+ * lifetime and closed early by the sweeper as soon as the hold ends. A payment
+ * that still slips through after someone else took the seats is refunded.
+ */
+async function createCheckout(bookingId, actor) {
+  const booking = await loadForActor(bookingId, actor, { allowAdmin: false });
+  if (booking.status !== 'pending') throw ApiError.conflict(`This booking is ${booking.status}; it can't be paid.`);
+  const now = new Date();
+  if (!booking.expiresAt || booking.expiresAt <= now) {
+    throw ApiError.conflict('Your seat hold has expired. Please select your seats again.');
   }
-  if (!payments.verifySignature(orderId, paymentId, signature)) {
-    throw ApiError.badRequest(VERIFY_FAILED, { reason: 'bad_signature' });
+
+  // Resume an open session (e.g. after "Back" on the Stripe page) without renewing the hold.
+  if (booking.payment && booking.payment.sessionId && booking.payment.status === 'open' && booking.payment.sessionUrl) {
+    return { url: booking.payment.sessionUrl, sessionId: booking.payment.sessionId, holdExpiresAt: booking.expiresAt, bookingId: booking._id };
   }
-  let payment = await payments.fetchPayment(paymentId);
-  const amountPaise = booking.totalAmount * 100;
-  if (!payment || payment.order_id !== orderId || Number(payment.amount) !== amountPaise || payment.currency !== 'INR') {
-    throw ApiError.badRequest(VERIFY_FAILED, { reason: 'payment_mismatch' });
+
+  payments.assertConfigured(); // 503 with the missing setting, before touching the seats
+  const showtime = await bookableShowtime(booking.showtimeId);
+  // Renew the hold to a full 5 minutes for the payment step (fails with 409 if the seats were lost).
+  const { lockedUntil } = await seats.lockSeats(showtime._id, booking.seats, booking.holder);
+  const movie = await Movie.findById(booking.movieId).select('title');
+
+  const sessionExpiresAt = new Date(now.getTime() + config.checkoutSessionMinutes * 60 * 1000);
+  const session = await payments.createCheckoutSession({
+    booking,
+    movieTitle: movie ? movie.title : 'Movie tickets',
+    ...returnUrls(booking._id),
+    expiresAt: sessionExpiresAt,
+  });
+
+  // Only one session per booking: if two requests raced, the loser closes its own.
+  const saved = await Booking.findOneAndUpdate(
+    { _id: booking._id, status: 'pending', 'payment.sessionId': { $exists: false } },
+    {
+      $set: {
+        expiresAt: lockedUntil,
+        payment: {
+          provider: 'stripe',
+          sessionId: session.id,
+          sessionUrl: session.url,
+          sessionExpiresAt,
+          status: 'open',
+          amount: booking.totalAmount * 100,
+          currency: 'inr',
+        },
+      },
+    },
+    { returnDocument: 'after' }
+  );
+  if (!saved) {
+    await payments.expireCheckoutSession(session.id);
+    const current = await Booking.findById(booking._id);
+    if (current.status === 'pending' && current.payment && current.payment.status === 'open') {
+      return { url: current.payment.sessionUrl, sessionId: current.payment.sessionId, holdExpiresAt: current.expiresAt, bookingId: current._id };
+    }
+    throw ApiError.conflict('This booking can no longer be paid. Please select your seats again.');
   }
-  if (payment.status === 'authorized') payment = await payments.capturePayment(paymentId, amountPaise);
-  if (payment.status !== 'captured') throw ApiError.badRequest(VERIFY_FAILED, { reason: `payment_${payment.status}` });
-  return payment;
+  return { url: session.url, sessionId: session.id, holdExpiresAt: lockedUntil, bookingId: saved._id };
 }
 
 async function refundAndRecord(booking, reason) {
-  const result = await payments.refundPayment(booking.payment.paymentId, booking.payment.amount, { reason, bookingId: String(booking._id) });
-  booking.refund = { status: result.status, refundId: result.refundId, amount: booking.payment.amount, error: result.error };
+  const result = await payments.refundPayment(booking.payment.paymentIntentId, booking.payment.amount, {
+    bookingId: String(booking._id),
+    reason,
+  });
+  booking.refund = { status: result.status, refundId: result.refundId, amount: booking.payment.amount, reason, error: result.error };
   await booking.save();
+  console.log(`[payment] refund for ${booking.confirmationCode} (${reason}): ${result.status}`);
   return result;
 }
 
@@ -185,78 +242,223 @@ async function notifyConfirmed(booking) {
   }
 }
 
-/**
- * Confirms a booking only after: the order is this booking's order, the
- * Razorpay signature is valid, and Razorpay reports a captured payment of
- * exactly the booking's amount. Then the seats are booked atomically.
- */
-async function confirm(bookingId, actor, details) {
-  let booking = await loadForActor(bookingId, actor, { allowAdmin: false });
+/** Frees seats still locked for a booking, unless a newer pending booking of the same holder uses them. */
+async function releaseHeldSeats(booking) {
+  const newer = await Booking.exists({
+    _id: { $ne: booking._id }, holder: booking.holder, showtimeId: booking.showtimeId, status: 'pending', seats: { $in: booking.seats },
+  });
+  if (newer) return [];
+  return seats.releaseSeats(booking.showtimeId, booking.seats, booking.holder).catch(() => []);
+}
 
-  if (booking.status === 'confirmed') {
-    if (booking.payment && booking.payment.paymentId === details.paymentId) {
-      return (await populate(Booking.findById(booking._id))).toJSON();
+const paymentIntentIdOf = (session) =>
+  typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent && session.payment_intent.id;
+
+/**
+ * checkout.session.completed with payment_status "paid". Confirms the booking
+ * only if the session is this booking's current session and Stripe reports a
+ * completed payment of exactly the booking's amount in INR. Then books the
+ * seats atomically; if they were lost, cancels and refunds instead.
+ */
+async function onSessionPaid(session) {
+  const bookingId = (session.metadata && session.metadata.bookingId) || session.client_reference_id;
+  if (!bookingId || !mongoose.isValidObjectId(bookingId)) return 'ignored_not_flimflex'; // another app on the same Stripe account
+  const booking = await Booking.findById(bookingId);
+  if (!booking) {
+    console.error(`[payment] paid session ${session.id} names unknown booking ${bookingId}; not refunded automatically`);
+    return 'ignored_unknown_booking';
+  }
+  const paymentIntentId = paymentIntentIdOf(session);
+  const amountPaise = booking.totalAmount * 100;
+
+  if (!booking.payment || booking.payment.sessionId !== session.id) {
+    // A session we created but replaced (e.g. a lost race whose close failed). Never keep that money.
+    if (paymentIntentId && (!booking.payment || booking.payment.paymentIntentId !== paymentIntentId)) {
+      const r = await payments.refundPayment(paymentIntentId, session.amount_total, { bookingId: String(booking._id), reason: 'superseded_session' });
+      console.warn(`[payment] session ${session.id} is not the current session of ${booking.confirmationCode}; refund ${r.status}`);
+      return 'refunded_superseded_session';
     }
-    throw ApiError.conflict('This booking is already confirmed.');
+    return 'ignored_stale_session';
   }
 
-  const payment = await verifyPayment(booking, details);
+  const problems = [];
+  if (session.mode !== 'payment') problems.push('mode');
+  if (session.status !== 'complete' || session.payment_status !== 'paid') problems.push('not_paid');
+  if (session.currency !== 'inr') problems.push('currency');
+  if (session.amount_total !== amountPaise) problems.push('amount');
+  if (!paymentIntentId) problems.push('payment_intent');
+  if (problems.includes('not_paid') || problems.includes('payment_intent')) return 'ignored_unpaid';
 
-  // Claim the booking for this payment so concurrent confirms can't both proceed.
-  const claimed = await Booking.findOneAndUpdate(
-    { _id: booking._id, status: { $in: ['pending', 'expired', 'cancelled'] }, 'payment.paymentId': { $exists: false } },
-    { $set: { 'payment.paymentId': details.paymentId, 'payment.status': 'captured', 'payment.paidAt': new Date(), 'payment.amount': Number(payment.amount) } },
+  // Claim the booking for this payment: concurrent or repeated events can't both proceed.
+  let claimed = await Booking.findOneAndUpdate(
+    { _id: booking._id, 'payment.sessionId': session.id, 'payment.paymentIntentId': { $exists: false } },
+    {
+      $set: {
+        'payment.paymentIntentId': paymentIntentId,
+        'payment.status': 'paid',
+        'payment.paidAt': new Date(),
+        'payment.amount': session.amount_total,
+        'payment.currency': session.currency,
+      },
+    },
     { returnDocument: 'after' }
   );
-  if (!claimed) {
-    const again = await Booking.findById(booking._id);
-    if (again.status === 'confirmed' && again.payment.paymentId === details.paymentId) {
-      return (await populate(Booking.findById(booking._id))).toJSON();
+  if (!claimed) return 'already_processed';
+
+  const fail = async (reason) => {
+    if (claimed.status !== 'cancelled') {
+      claimed.status = 'cancelled';
+      claimed.cancelReason = reason;
+      claimed.cancelledAt = new Date();
     }
-    throw ApiError.conflict('This booking is already being confirmed with another payment.');
-  }
-  booking = claimed;
+    claimed.expiresAt = undefined;
+    await claimed.save();
+    await releaseHeldSeats(claimed);
+    await refundAndRecord(claimed, reason);
+    return `refunded_${reason}`;
+  };
 
-  if (booking.status === 'cancelled') {
-    await refundAndRecord(booking, 'booking_cancelled_before_payment');
-    throw ApiError.conflict('This booking was cancelled before the payment arrived. A full refund has been requested.', {
-      refund: booking.refund,
-    });
+  if (problems.length) {
+    console.error(`[payment] session ${session.id} failed verification (${problems.join(', ')}) for ${claimed.confirmationCode}`);
+    return fail('payment_mismatch');
   }
+  if (claimed.status === 'cancelled') return fail(claimed.cancelReason || 'booking_cancelled_before_payment');
 
-  const booked = await seats.bookSeats(booking);
-  if (!booked) {
-    booking.status = 'cancelled';
-    booking.cancelReason = 'seat_conflict';
-    booking.cancelledAt = new Date();
-    await booking.save();
-    await refundAndRecord(booking, 'seat_conflict');
-    throw ApiError.conflict(
-      'Your seat hold expired and another customer booked one of your seats while you were paying. A full refund has been requested.',
-      { refund: booking.refund }
+  const booked = await seats.bookSeats(claimed);
+  if (!booked) return fail('seat_conflict');
+
+  claimed = await Booking.findOneAndUpdate(
+    { _id: claimed._id },
+    { $set: { status: 'confirmed', confirmedAt: new Date(), cancelReason: null }, $unset: { expiresAt: '' } },
+    { returnDocument: 'after' }
+  );
+  notifyConfirmed(claimed); // not awaited
+  return 'confirmed';
+}
+
+/** checkout.session.expired: the customer never paid; free the booking's seats. */
+async function onSessionClosed(session) {
+  const booking = await Booking.findOne({ 'payment.sessionId': session.id });
+  if (!booking) return 'ignored_unknown_session';
+  if (booking.payment.paymentIntentId) return 'ignored_already_paid';
+  await Booking.updateOne({ _id: booking._id }, { $set: { 'payment.status': 'expired' } });
+  if (booking.status === 'pending' || booking.status === 'expired') {
+    await Booking.updateOne(
+      { _id: booking._id, status: { $in: ['pending', 'expired'] }, 'payment.paymentIntentId': { $exists: false } },
+      { $set: { status: 'expired', cancelReason: booking.cancelReason || 'payment_not_completed' } }
+    );
+    await releaseHeldSeats(booking);
+  }
+  return 'expired';
+}
+
+/** refund.created / refund.updated / refund.failed: keep the booking's refund status current. */
+async function onRefundUpdated(refund) {
+  const filter = refund.metadata && mongoose.isValidObjectId(refund.metadata.bookingId)
+    ? { _id: refund.metadata.bookingId }
+    : { 'refund.refundId': refund.id };
+  const booking = await Booking.findOne(filter);
+  if (!booking || !booking.refund || (booking.refund.refundId && booking.refund.refundId !== refund.id)) return 'ignored';
+  booking.refund.refundId = refund.id;
+  booking.refund.status = payments.mapRefundStatus(refund.status);
+  booking.refund.error = refund.status === 'failed' ? refund.failure_reason || 'failed' : undefined;
+  await booking.save();
+  return `refund_${booking.refund.status}`;
+}
+
+async function dispatchStripeEvent(event) {
+  const obj = event.data && event.data.object;
+  switch (event.type) {
+    case 'checkout.session.completed':
+    case 'checkout.session.async_payment_succeeded':
+      return obj.payment_status === 'paid' ? onSessionPaid(obj) : 'awaiting_payment';
+    case 'checkout.session.expired':
+    case 'checkout.session.async_payment_failed':
+      return onSessionClosed(obj);
+    case 'refund.created':
+    case 'refund.updated':
+    case 'refund.failed':
+      return onRefundUpdated(obj);
+    default:
+      return 'ignored_event_type';
+  }
+}
+
+/**
+ * Handles one verified Stripe event exactly once. The event id is recorded
+ * first; a repeat delivery finds the record and does nothing. If handling
+ * fails, the record is removed and the error returned, so Stripe retries.
+ */
+async function handleStripeEvent(event) {
+  if (event.livemode) {
+    console.warn(`[payment] ignored live-mode event ${event.id}: this server accepts test mode only`);
+    return { outcome: 'ignored_livemode' };
+  }
+  try {
+    await WebhookEvent.create({ _id: event.id, type: event.type });
+  } catch (err) {
+    if (err.code === 11000) return { outcome: 'duplicate', duplicate: true };
+    throw err;
+  }
+  try {
+    const outcome = await dispatchStripeEvent(event);
+    await WebhookEvent.updateOne({ _id: event.id }, { $set: { status: 'done', outcome } });
+    return { outcome };
+  } catch (err) {
+    await WebhookEvent.deleteOne({ _id: event.id }).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Ends pending bookings whose seat hold ran out: closes their Stripe session
+ * first, so it can't be paid later. A session that turns out to be paid is
+ * left for the webhook, which confirms it if the seats are still free and
+ * refunds it otherwise.
+ */
+async function expireStaleCheckouts(now = new Date()) {
+  const stale = await Booking.find({ status: 'pending', expiresAt: { $lte: now } }).select('payment expiresAt');
+  for (const b of stale) {
+    let paymentStatus = b.payment && b.payment.status;
+    if (b.payment && b.payment.sessionId && b.payment.status === 'open') {
+      const st = await payments.expireCheckoutSession(b.payment.sessionId);
+      if (st === 'complete') continue; // paid at the last moment: the webhook decides
+      const stripeClosedItAnyway = b.payment.sessionExpiresAt && b.payment.sessionExpiresAt <= now;
+      if (st !== 'expired' && !stripeClosedItAnyway) continue; // Stripe unreachable: try again next sweep
+      paymentStatus = 'expired';
+    }
+    await Booking.updateOne(
+      { _id: b._id, status: 'pending', 'payment.paymentIntentId': { $exists: false } },
+      { $set: { status: 'expired', cancelReason: 'seat_hold_expired', ...(paymentStatus ? { 'payment.status': paymentStatus } : {}) } }
     );
   }
+}
 
-  booking.status = 'confirmed';
-  booking.confirmedAt = new Date();
-  booking.expiresAt = undefined;
-  booking.cancelReason = null;
-  await booking.save();
-  notifyConfirmed(booking); // not awaited
-  return (await populate(Booking.findById(booking._id))).toJSON();
+/** Periodic housekeeping: expired seat locks, then expired checkouts. */
+async function sweep() {
+  await seats.sweepExpired();
+  await expireStaleCheckouts();
 }
 
 async function cancelPending(bookingId, actor) {
   const booking = await loadForActor(bookingId, actor, { allowAdmin: false });
   if (booking.status === 'confirmed') throw ApiError.conflict('This booking is confirmed. Use cancel instead.');
   if (booking.status === 'pending' || booking.status === 'expired') {
-    booking.status = 'cancelled';
-    booking.cancelReason = 'payment_cancelled';
-    booking.cancelledAt = new Date();
-    await booking.save();
+    await Booking.updateOne(
+      { _id: booking._id, status: { $in: ['pending', 'expired'] } },
+      { $set: { status: 'cancelled', cancelReason: 'payment_cancelled', cancelledAt: new Date() } }
+    );
+    if (booking.payment && booking.payment.sessionId && booking.payment.status === 'open') {
+      const st = await payments.expireCheckoutSession(booking.payment.sessionId);
+      if (st === 'expired') await Booking.updateOne({ _id: booking._id }, { $set: { 'payment.status': 'expired' } });
+    }
   }
-  const released = await seats.releaseSeats(booking.showtimeId, booking.seats, booking.holder).catch(() => []);
-  return { message: 'Booking cancelled and seats released.', released, booking: (await populate(Booking.findById(booking._id))).toJSON() };
+  const released = await releaseHeldSeats(booking);
+  return {
+    message: 'Booking cancelled and seats released. If a payment had already gone through, it is refunded automatically.',
+    released,
+    booking: (await populate(Booking.findById(booking._id))).toJSON(),
+  };
 }
 
 /** Cancels a confirmed booking: frees the seats and requests a full refund. */
@@ -306,17 +508,19 @@ async function cancelAllForShowtime(showtimeId) {
       console.error(`[booking] could not cancel ${b.confirmationCode} for cancelled showtime: ${err.message}`);
     }
   }
-  await Booking.updateMany(
-    { showtimeId, status: 'pending' },
-    { $set: { status: 'cancelled', cancelReason: 'showtime_cancelled', cancelledAt: new Date() } }
-  );
+  await voidPending({ showtimeId }, 'showtime_cancelled');
   await Showtime.updateOne({ _id: showtimeId }, { $set: { seats: {}, hasLocks: false } });
   return confirmed.length;
 }
 
 async function listForUser(user) {
-  const list = await populate(Booking.find({ userId: user._id, status: { $ne: 'pending' } }).sort({ createdAt: -1 }));
-  return list.filter((b) => !(b.status === 'cancelled' && b.cancelReason === 'replaced'));
+  // Only bookings that were paid: confirmed ones, and cancelled ones that were paid (and refunded).
+  return populate(
+    Booking.find({
+      userId: user._id,
+      $or: [{ status: 'confirmed' }, { status: 'cancelled', 'payment.paymentIntentId': { $exists: true } }],
+    }).sort({ createdAt: -1 })
+  );
 }
 
 /** Booking by confirmation code. Strangers with the code see contact details masked. */
@@ -342,8 +546,11 @@ module.exports = {
   loadForActor,
   quote,
   createPending,
-  createOrder,
-  confirm,
+  createCheckout,
+  handleStripeEvent,
+  voidPending,
+  sweep,
+  expireStaleCheckouts,
   cancelPending,
   cancel,
   cancelAllForShowtime,

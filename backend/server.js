@@ -3,7 +3,7 @@ const { config, validateConfig, configWarnings } = require('./src/config/env');
 const { connectDB, disconnectDB } = require('./src/config/db');
 const { createApp } = require('./src/app');
 const socketService = require('./src/services/socketService');
-const { sweepExpired } = require('./src/services/seatService');
+const { sweep } = require('./src/services/bookingService');
 
 async function start() {
   try {
@@ -22,7 +22,7 @@ async function start() {
   socketService.init(server, config.frontendUrls);
 
   const sweeper = setInterval(() => {
-    sweepExpired().catch((err) => console.error('[seats] sweep failed:', err.message));
+    sweep().catch((err) => console.error('[sweep] failed:', err.message));
   }, config.sweepIntervalMs);
 
   server.listen(config.port, () => {

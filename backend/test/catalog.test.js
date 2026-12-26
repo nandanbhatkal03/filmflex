@@ -1,6 +1,6 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startTestServer, registerUser, createAdmin, createShowtime, startCheckout } = require('./helpers');
+const { startTestServer, registerUser, createAdmin, createShowtime, startCheckout, payAndNotify } = require('./helpers');
 const { addDays, localDateString } = require('../src/utils/time');
 
 describe('movies, theaters, showtimes, home and analytics', () => {
@@ -110,9 +110,8 @@ describe('movies, theaters, showtimes, home and analytics', () => {
   it('refuses to delete or reschedule things that have bookings; dashboard shows real revenue', async () => {
     const { movie, theater, showtime } = await createShowtime({ price: 300 });
     const user = await registerUser(api);
-    const { booking, order } = await startCheckout(api, user, showtime._id, ['A1', 'A2']);
-    const paid = srv.razorpay.pay(order.id);
-    assert.equal((await api().put(`/api/bookings/${booking._id}/confirm`).set(user.auth).send(paid)).status, 200);
+    const { checkout } = await startCheckout(api, user, showtime._id, ['A1', 'A2']);
+    assert.equal((await payAndNotify(api, srv.stripe, checkout.sessionId)).res.body.outcome, 'confirmed');
 
     assert.equal((await api().delete(`/api/showtimes/${showtime._id}`).set(admin.auth)).status, 409);
     assert.equal((await api().delete(`/api/movies/${movie._id}`).set(admin.auth)).status, 409);

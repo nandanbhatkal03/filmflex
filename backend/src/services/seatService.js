@@ -1,5 +1,4 @@
 const Showtime = require('../models/Showtime');
-const Booking = require('../models/Booking');
 const ApiError = require('../utils/ApiError');
 const { config } = require('../config/env');
 const socket = require('./socketService');
@@ -207,9 +206,9 @@ async function seatsBookedBy(showtimeId, seats, holder) {
 }
 
 /**
- * Removes expired locks, broadcasts them, and expires pending bookings whose
- * hold ran out. Runs every SWEEP_INTERVAL_MS; reads already treat expired
- * locks as free, so this is housekeeping, not a correctness requirement.
+ * Removes expired locks and broadcasts them. Runs every SWEEP_INTERVAL_MS (via
+ * bookingService.sweep); reads already treat expired locks as free, so this is
+ * housekeeping, not a correctness requirement.
  */
 async function sweepExpired() {
   const now = new Date();
@@ -238,10 +237,8 @@ async function sweepExpired() {
     }
     socket.seatsUnlocked(st._id, freed);
   }
-  await Booking.updateMany(
-    { status: 'pending', expiresAt: { $lte: now } },
-    { $set: { status: 'expired', cancelReason: 'seat_hold_expired' } }
-  );
+  // Pending bookings whose hold ran out are ended by bookingService.expireStaleCheckouts,
+  // which also closes their Stripe Checkout session.
 }
 
 module.exports = {

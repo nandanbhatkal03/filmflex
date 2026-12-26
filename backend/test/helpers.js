@@ -2,11 +2,11 @@
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long';
 process.env.EMAIL_PROVIDER = 'none';
-process.env.RAZORPAY_KEY_ID = 'rzp_test_fakekey';
-process.env.RAZORPAY_KEY_SECRET = 'fake_secret_for_tests';
+process.env.STRIPE_SECRET_KEY = 'sk_test_fake_key_for_tests';
+process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret_for_tests';
+delete process.env.STRIPE_PUBLISHABLE_KEY;
 delete process.env.MONGODB_URI;
 
-const crypto = require('crypto');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
@@ -20,60 +20,101 @@ const Promo = require('../src/models/Promo');
 const { addDays, localDateString, toInstant } = require('../src/utils/time');
 const { seatsPerRowFor } = require('../src/services/seatService');
 
-const SECRET = 'fake_secret_for_tests';
+const WEBHOOK_SECRET = 'whsec_test_secret_for_tests';
 
-/** In-memory stand-in for the Razorpay SDK: orders, payments, captures and refunds. */
-function createFakeRazorpay() {
+/**
+ * In-memory stand-in for the Stripe API: Checkout sessions and refunds. It
+ * enforces the rules the server relies on (only open sessions can be expired,
+ * refunds are idempotent by key). Webhook signatures use the real library.
+ */
+function createFakeStripe() {
   let n = 0;
-  const fake = {
-    orders: new Map(),
-    payments: new Map(),
-    refunds: [],
-    failRefunds: false,
-  };
+  const fake = { sessions: new Map(), refunds: [], failRefunds: false, unreachable: false };
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+  const notFound = (id) => Object.assign(new Error(`No such checkout.session: ${id}`), { statusCode: 404 });
+  const offline = () => { if (fake.unreachable) throw Object.assign(new Error('connect ECONNREFUSED'), { type: 'StripeConnectionError' }); };
+  const byKey = new Map();
+
   fake.client = {
-    orders: {
-      create: async ({ amount, currency, receipt }) => {
-        const order = { id: `order_${++n}`, amount, currency, receipt, status: 'created' };
-        fake.orders.set(order.id, order);
-        return order;
+    checkout: {
+      sessions: {
+        create: async (params) => {
+          offline();
+          const item = params.line_items[0];
+          const id = `cs_test_${++n}`;
+          const session = {
+            id,
+            object: 'checkout.session',
+            url: `https://checkout.stripe.com/c/pay/${id}`,
+            status: 'open',
+            payment_status: 'unpaid',
+            mode: params.mode,
+            currency: item.price_data.currency,
+            amount_total: item.price_data.unit_amount * item.quantity,
+            metadata: params.metadata,
+            client_reference_id: params.client_reference_id,
+            expires_at: params.expires_at,
+            payment_intent: null,
+            livemode: false,
+            params,
+          };
+          fake.sessions.set(id, session);
+          return copy(session);
+        },
+        retrieve: async (id) => {
+          offline();
+          if (!fake.sessions.has(id)) throw notFound(id);
+          return copy(fake.sessions.get(id));
+        },
+        expire: async (id) => {
+          offline();
+          const s = fake.sessions.get(id);
+          if (!s) throw notFound(id);
+          if (s.status !== 'open') throw Object.assign(new Error(`Only Checkout Sessions with a status of open can be expired (status: ${s.status})`), { statusCode: 400 });
+          s.status = 'expired';
+          return copy(s);
+        },
       },
     },
-    payments: {
-      fetch: async (id) => {
-        const p = fake.payments.get(id);
-        if (!p) {
-          const err = new Error('not found');
-          err.statusCode = 400;
-          throw err;
-        }
-        return { ...p };
-      },
-      capture: async (id) => {
-        const p = fake.payments.get(id);
-        p.status = 'captured';
-        return { ...p };
-      },
-      refund: async (id, { amount }) => {
-        if (fake.failRefunds) throw Object.assign(new Error('refund failed'), { error: { description: 'refund failed' } });
-        const r = { id: `rfnd_${++n}`, payment_id: id, amount, status: 'processed' };
+    refunds: {
+      create: async (params, opts = {}) => {
+        offline();
+        if (fake.failRefunds) throw new Error('refund failed');
+        if (opts.idempotencyKey && byKey.has(opts.idempotencyKey)) return copy(byKey.get(opts.idempotencyKey));
+        const r = { id: `re_${++n}`, object: 'refund', payment_intent: params.payment_intent, amount: params.amount, status: 'succeeded', metadata: params.metadata };
         fake.refunds.push(r);
-        return r;
+        if (opts.idempotencyKey) byKey.set(opts.idempotencyKey, r);
+        return copy(r);
       },
     },
   };
-  /** Simulates the customer paying an order in Razorpay Checkout; returns what the browser would get. */
-  fake.pay = (orderId, { amount, status = 'captured', currency = 'INR' } = {}) => {
-    const order = fake.orders.get(orderId);
-    const paymentId = `pay_${++n}`;
-    fake.payments.set(paymentId, { id: paymentId, order_id: orderId, amount: amount ?? order.amount, currency, status });
-    return { paymentId, orderId, signature: sign(orderId, paymentId) };
+
+  /** The customer pays on the Stripe page. Returns the checkout.session.completed event Stripe would send. */
+  fake.pay = (sessionId, overrides = {}) => {
+    const s = fake.sessions.get(sessionId);
+    s.status = 'complete';
+    s.payment_status = 'paid';
+    s.payment_intent = `pi_test_${++n}`;
+    return fake.event('checkout.session.completed', { ...copy(s), ...overrides });
   };
+  /** Stripe closes the session (its own expiry, or after expire()). */
+  fake.expireEvent = (sessionId) => {
+    const s = fake.sessions.get(sessionId);
+    if (s.status === 'open') s.status = 'expired';
+    return fake.event('checkout.session.expired', copy(s));
+  };
+  fake.event = (type, object, extra = {}) => ({ id: `evt_test_${++n}`, object: 'event', type, livemode: false, created: Math.floor(Date.now() / 1000), data: { object }, ...extra });
   return fake;
 }
 
-function sign(orderId, paymentId, secret = SECRET) {
-  return crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
+/** Posts an event to the webhook with a real Stripe signature. */
+function sendWebhook(api, event, { secret = WEBHOOK_SECRET, signature } = {}) {
+  const payload = JSON.stringify(event);
+  return api()
+    .post('/api/payments/stripe/webhook')
+    .set('Content-Type', 'application/json')
+    .set('Stripe-Signature', signature ?? payments.signForTests(payload, secret))
+    .send(payload);
 }
 
 async function startTestServer() {
@@ -81,11 +122,11 @@ async function startTestServer() {
   await mongoose.connect(mongo.getUri());
   await Promise.all(mongoose.modelNames().map((m) => mongoose.model(m).syncIndexes()));
   const app = createApp();
-  const razorpay = createFakeRazorpay();
-  payments.setClientForTests(razorpay.client, SECRET);
+  const stripe = createFakeStripe();
+  payments.setClientForTests(stripe.client, WEBHOOK_SECRET);
   return {
     app,
-    razorpay,
+    stripe,
     api: () => request(app),
     async stop() {
       await mongoose.disconnect();
@@ -150,15 +191,22 @@ async function moveShowtimeTo(showtimeId, hoursFromNow) {
 
 const customer = { name: 'Asha Rao', email: 'asha@example.com', phone: '9876543210' };
 
-/** lock → pending booking → order. Returns everything a payment test needs. */
+/** lock → pending booking → Stripe Checkout session. Returns everything a payment test needs. */
 async function startCheckout(api, user, showtimeId, seats, extra = {}) {
   const lock = await api().post(`/api/showtimes/${showtimeId}/lock-seats`).set(user.auth).send({ seats });
   if (lock.status !== 200) throw new Error(`lock failed: ${lock.status} ${JSON.stringify(lock.body)}`);
   const pending = await api().post('/api/bookings/pending').set(user.auth).send({ showtimeId, seats, customerDetails: customer, ...extra });
   if (pending.status !== 201) throw new Error(`pending failed: ${pending.status} ${JSON.stringify(pending.body)}`);
-  const order = await api().post('/api/payments/razorpay/order').set(user.auth).send({ bookingId: pending.body.bookingId, amount: 1 });
-  if (order.status !== 200) throw new Error(`order failed: ${order.status} ${JSON.stringify(order.body)}`);
-  return { booking: pending.body, order: order.body };
+  const checkout = await api().post('/api/payments/checkout-session').set(user.auth).send({ bookingId: pending.body.bookingId, amount: 1 });
+  if (checkout.status !== 200) throw new Error(`checkout failed: ${checkout.status} ${JSON.stringify(checkout.body)}`);
+  return { booking: pending.body, checkout: checkout.body };
+}
+
+/** Customer pays, Stripe calls the webhook. Returns the webhook response and the event. */
+async function payAndNotify(api, fake, sessionId, overrides) {
+  const event = fake.pay(sessionId, overrides);
+  const res = await sendWebhook(api, event);
+  return { res, event };
 }
 
 module.exports = {
@@ -168,8 +216,10 @@ module.exports = {
   createShowtime,
   moveShowtimeTo,
   startCheckout,
+  payAndNotify,
+  sendWebhook,
   customer,
-  sign,
+  WEBHOOK_SECRET,
   Promo,
   Showtime,
 };

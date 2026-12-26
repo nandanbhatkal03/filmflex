@@ -74,14 +74,14 @@ bookingsRouter.post('/pending', protect, validate({ body: v.createBooking }), bo
 bookingsRouter.post('/', protect, validate({ body: v.createBooking }), bookings.createPending);
 bookingsRouter.post('/guest', optionalAuth, validate({ body: v.createBooking }), bookings.createGuest);
 bookingsRouter.get('/confirmation/:code', optionalAuth, validate({ params: v.codeParams }), bookings.byCode);
-bookingsRouter.put('/:id/confirm', optionalAuth, idParams, validate({ body: v.confirmBooking }), bookings.confirm);
 bookingsRouter.put('/:id/cancel-pending', optionalAuth, idParams, bookings.cancelPending);
 bookingsRouter.put('/:id/cancel', protect, idParams, bookings.cancel);
 bookingsRouter.get('/:id', protect, idParams, bookings.getById);
 
 // ---------- /payments ----------
 const paymentsRouter = express.Router();
-paymentsRouter.post('/razorpay/order', optionalAuth, validate({ body: v.orderBody }), paymentsCtl.createRazorpayOrder);
+// Bookings are confirmed only by the signed Stripe webhook (mounted in app.js with a raw body).
+paymentsRouter.post('/checkout-session', optionalAuth, validate({ body: v.checkoutBody }), paymentsCtl.createCheckoutSession);
 
 // ---------- /home ----------
 const homeRouter = express.Router();

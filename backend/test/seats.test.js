@@ -2,7 +2,7 @@ const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { startTestServer, registerUser, createShowtime, customer, Showtime } = require('./helpers');
 const Booking = require('../src/models/Booking');
-const { sweepExpired } = require('../src/services/seatService');
+const { sweep } = require('../src/services/bookingService');
 
 describe('seat locking', () => {
   let srv;
@@ -89,7 +89,7 @@ describe('seat locking', () => {
     await Booking.updateOne({ _id: pending.body._id }, { $set: { expiresAt: past } });
 
     assert.equal((await layout(bob)).body.seatLayout.E['3'].status, 'available', 'expired lock reads as free');
-    await sweepExpired();
+    await sweep();
     const st = await Showtime.findById(showtime._id);
     assert.equal(st.seats.has('E3'), false, 'sweeper removed the lock');
     assert.equal((await Booking.findById(pending.body._id)).status, 'expired');

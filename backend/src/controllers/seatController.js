@@ -43,17 +43,15 @@ async function releaseSeats(req, res) {
   const actor = actorFrom(req);
   const holder = bookingService.holderFor(actor);
   const released = await seats.releaseSeats(req.params.id, req.body.seats, holder);
-  // Pending bookings for released seats can no longer be paid.
-  const Booking = require('../models/Booking');
-  await Booking.updateMany(
-    { holder, showtimeId: req.params.id, status: 'pending', seats: { $in: released } },
-    { $set: { status: 'cancelled', cancelReason: 'seats_released', cancelledAt: new Date() } }
-  );
+  // Pending bookings for released seats can no longer be paid (their Stripe sessions are closed).
+  if (released.length) {
+    await bookingService.voidPending({ holder, showtimeId: req.params.id, seats: { $in: released } }, 'seats_released');
+  }
   res.json({ message: 'Seats released', released });
 }
 
 /**
- * Seats are booked only by a verified payment (PUT /bookings/:id/confirm).
+ * Seats are booked only by a verified payment (the Stripe webhook).
  * This endpoint just confirms that the caller already owns those seats.
  */
 async function reserveSeats(req, res) {

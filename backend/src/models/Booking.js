@@ -26,18 +26,23 @@ const bookingSchema = new mongoose.Schema(
     customerName: { type: String, required: true },
     customerEmail: { type: String, required: true },
     customerPhone: { type: String, required: true },
-    paymentMethod: { type: String, default: 'razorpay' },
+    paymentMethod: { type: String, default: 'stripe' },
     payment: {
-      orderId: { type: String },
-      paymentId: { type: String },
-      status: { type: String, default: 'created' },
+      provider: { type: String },
+      sessionId: { type: String }, // Stripe Checkout session
+      sessionUrl: { type: String },
+      sessionExpiresAt: { type: Date },
+      paymentIntentId: { type: String }, // set once, by the webhook, when the payment is verified
+      status: { type: String }, // open | paid | expired
       amount: { type: Number }, // paise
+      currency: { type: String },
       paidAt: { type: Date },
     },
     refund: {
-      status: { type: String }, // requested | processed | failed | not_required
+      status: { type: String }, // requested | processed | failed
       refundId: { type: String },
       amount: { type: Number }, // paise
+      reason: { type: String },
       error: { type: String },
     },
     expiresAt: { type: Date }, // pending bookings only
@@ -50,8 +55,10 @@ const bookingSchema = new mongoose.Schema(
 bookingSchema.index({ userId: 1, createdAt: -1 });
 bookingSchema.index({ status: 1, confirmedAt: 1 });
 bookingSchema.index({ showtimeId: 1, status: 1 });
-bookingSchema.index({ 'payment.orderId': 1 }, { unique: true, sparse: true });
-bookingSchema.index({ 'payment.paymentId': 1 }, { unique: true, sparse: true });
+bookingSchema.index({ 'payment.sessionId': 1 }, { unique: true, sparse: true });
+bookingSchema.index({ 'payment.paymentIntentId': 1 }, { unique: true, sparse: true });
+bookingSchema.index({ 'refund.refundId': 1 }, { sparse: true });
+bookingSchema.index({ status: 1, expiresAt: 1 });
 
 bookingSchema.set('toJSON', {
   transform(doc, ret) {

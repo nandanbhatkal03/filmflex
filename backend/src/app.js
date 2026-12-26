@@ -7,6 +7,7 @@ const routes = require('./routes');
 const { apiLimiter } = require('./middleware/rateLimit');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 const payments = require('./services/paymentService');
+const { stripeWebhook } = require('./controllers/paymentController');
 
 function createApp() {
   const app = express();
@@ -14,13 +15,16 @@ function createApp() {
   app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cors({ origin: config.frontendUrls, credentials: false }));
+  // Stripe signs the exact bytes it sends, so the webhook gets the raw body. Not rate limited:
+  // Stripe retries on failure and every request is signature-checked.
+  app.post('/api/payments/stripe/webhook', express.raw({ type: 'application/json', limit: '1mb' }), stripeWebhook);
   app.use(express.json({ limit: '100kb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
       db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
-      razorpay: payments.isConfigured() ? 'configured (test mode)' : 'missing',
+      stripe: payments.status(),
       email: config.email.provider,
     });
   });

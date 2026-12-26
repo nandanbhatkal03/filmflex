@@ -27,10 +27,6 @@ async function createGuest(req, res) {
   res.status(201).json(await bookingService.createPending(req.body, { holdToken: req.body.holdToken }));
 }
 
-async function confirm(req, res) {
-  res.json(await bookingService.confirm(req.params.id, actor(req), req.body));
-}
-
 async function cancelPending(req, res) {
   res.json(await bookingService.cancelPending(req.params.id, actor(req)));
 }
@@ -48,4 +44,4 @@ async function byCode(req, res) {
   res.json(await bookingService.byConfirmationCode(req.params.code, { user: req.user }));
 }
 
-module.exports = { listMine, quote, createPending, createGuest, confirm, cancelPending, cancel, getById, byCode, actor };
+module.exports = { listMine, quote, createPending, createGuest, cancelPending, cancel, getById, byCode, actor };
