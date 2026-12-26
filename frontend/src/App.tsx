@@ -21,12 +21,14 @@ import MovieDetails from "./pages/movies/MovieDetails";
 import SeatSelection from "./pages/movies/SeatSelection";
 import Checkout from "./pages/movies/Checkout";
 import Confirmation from "./pages/movies/Confirmation";
+import BookingReturn from "./pages/movies/BookingReturn";
 import Profile from "./pages/profile/Profile";
 import Logout from "./pages/auth/Logout";
 
 // New Pages
 import Movies from "./pages/movies/Movies";
 import Theaters from "./pages/theaters/Theaters";
+import TheaterDetails from "./pages/theaters/TheaterDetails";
 import Help from "./pages/help/Help";
 import FAQ from "./pages/faq/FAQ";
 import Contact from "./pages/contact/Contact";
@@ -68,7 +70,9 @@ const App = () => (
                 <Route path="/movies/:id/booking" element={<SeatSelection />} />
                 <Route path="/movies/:id/checkout" element={<Checkout />} />
                 <Route path="/confirmation/:id" element={<Confirmation />} />
+                <Route path="/booking/return" element={<BookingReturn />} />
                 <Route path="/theaters" element={<Theaters />} />
+                <Route path="/theaters/:id" element={<TheaterDetails />} />
                 <Route path="/showtimes" element={<Showtimes />} />
                 <Route path="/offers" element={<Offers />} />
                 <Route path="/help" element={<Help />} />

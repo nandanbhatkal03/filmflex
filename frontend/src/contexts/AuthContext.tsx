@@ -1,5 +1,5 @@
-
 import React, { createContext, useState, useContext, useEffect } from 'react';
+import { authAPI } from '@/utils/api';
 
 interface User {
   id: string;
@@ -10,65 +10,59 @@ interface User {
 
 interface AuthContextType {
   user: User | null;
-  login: (email: string, password: string) => Promise<boolean>;
+  /** Logs in against the API. Throws the API error on failure. */
+  login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   isAuthenticated: boolean;
 }
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
-  login: async () => false,
+  login: async () => {},
   logout: () => {},
   isAuthenticated: false,
 });
 
 export const useAuth = () => useContext(AuthContext);
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+const toUser = (data: any): User => ({
+  id: data._id,
+  name: data.name,
+  email: data.email,
+  isAuthenticated: true,
+});
 
-  // Check if user is already logged in
+/** A session exists only when the API issued a token for it. */
+const readSession = (): User | null => {
+  const token = localStorage.getItem('token');
+  const stored = authAPI.getCurrentUser();
+  return token && stored?._id ? toUser(stored) : null;
+};
+
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(readSession);
+
+  // Keep tabs in sync (logging out in one tab logs out the others)
   useEffect(() => {
-    const storedUser = localStorage.getItem('user');
-    if (storedUser) {
-      const parsedUser = JSON.parse(storedUser);
-      setUser(parsedUser);
-      setIsAuthenticated(true);
-    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'token' || e.key === 'user' || e.key === null) setUser(readSession());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const login = async (email: string, password: string): Promise<boolean> => {
-    try {
-      // This is a mock implementation - in a real app, you would validate credentials against an API
-      if (email && password.length >= 6) {
-        const mockUser = {
-          id: Math.random().toString(36).substr(2, 9),
-          name: email.split('@')[0],
-          email,
-          isAuthenticated: true,
-        };
-        
-        localStorage.setItem('user', JSON.stringify(mockUser));
-        setUser(mockUser);
-        setIsAuthenticated(true);
-        return true;
-      }
-      return false;
-    } catch (error) {
-      console.error("Login error:", error);
-      return false;
-    }
+  const login = async (email: string, password: string) => {
+    const data = await authAPI.login({ email, password });
+    setUser(toUser(data));
   };
 
   const logout = () => {
-    localStorage.removeItem('user');
+    authAPI.logout();
     setUser(null);
-    setIsAuthenticated(false);
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, isAuthenticated }}>
+    <AuthContext.Provider value={{ user, login, logout, isAuthenticated: Boolean(user) }}>
       {children}
     </AuthContext.Provider>
   );

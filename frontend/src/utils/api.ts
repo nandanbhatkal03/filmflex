@@ -1,7 +1,9 @@
 import axios from 'axios';
 
 // Create axios instance with base URL
-const API_URL = 'http://localhost:5000/api';
+export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+/** Origin of the backend (for Socket.IO), e.g. http://localhost:5000 */
+export const API_ORIGIN = new URL(API_URL).origin;
 
 const api = axios.create({
   baseURL: API_URL,
@@ -10,35 +12,56 @@ const api = axios.create({
   },
 });
 
+const WRITE_METHODS = ['post', 'put', 'delete'];
+
+/** Requests that need the admin token: dashboard, settings and catalog changes. */
+const isAdminRequest = (url = '', method = 'get') =>
+  url.startsWith('/admin') ||
+  url.startsWith('/settings') ||
+  (WRITE_METHODS.includes(method) && /^\/(movies|theaters|showtimes)(\/[a-f0-9]{24})?$/i.test(url));
+
 // Add request interceptor to include auth token in headers
 api.interceptors.request.use(
   (config) => {
-    // Check if the request URL includes admin endpoints
-    const isAdminRequest = config.url?.includes('/admin') || 
-                          config.url?.includes('/theaters') && (config.method === 'post' || config.method === 'put' || config.method === 'delete') || 
-                          config.url?.includes('/showtimes') && (config.method === 'post' || config.method === 'put' || config.method === 'delete') || 
-                          config.url?.includes('/movies') && (config.method === 'post' || config.method === 'put' || config.method === 'delete');
-    
-    if (isAdminRequest) {
-      // Use admin token for admin requests
-      const adminToken = localStorage.getItem('adminToken');
-      if (adminToken) {
-        config.headers.Authorization = `Bearer ${adminToken}`;
-      }
-    } else {
-      // Use regular user token for non-admin requests
-      const token = localStorage.getItem('token');
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
+    const admin = isAdminRequest(config.url, config.method);
+    const token = localStorage.getItem(admin ? 'adminToken' : 'token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
     }
-    
+    (config as any).usedAdminToken = admin;
     return config;
   },
   (error) => {
     return Promise.reject(error);
   }
 );
+
+// An expired or revoked session (e.g. after a password change elsewhere) sends the user back to login.
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status;
+    const config = error.config || {};
+    const isLoginCall = /\/users(\/admin)?\/login$/.test(config.url || '');
+    const sentToken = Boolean(config.headers?.Authorization);
+    if (status === 401 && sentToken && !isLoginCall) {
+      if (config.usedAdminToken) {
+        localStorage.removeItem('adminToken');
+        localStorage.removeItem('adminUser');
+        if (window.location.pathname.startsWith('/admin')) window.location.assign('/login');
+      } else {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        if (!window.location.pathname.startsWith('/login')) window.location.assign('/login');
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+/** The server's error message, for toasts. */
+export const apiErrorMessage = (error: any, fallback = 'Something went wrong. Please try again.') =>
+  error?.response?.data?.message || fallback;
 
 // Auth API
 export const authAPI = {
@@ -50,17 +73,19 @@ export const authAPI = {
   login: async (userData: { email: string; password: string }) => {
     const response = await api.post('/users/login', userData);
     if (response.data.token) {
-      localStorage.setItem('token', response.data.token);
-      localStorage.setItem('user', JSON.stringify(response.data));
+      const { token, ...user } = response.data;
+      localStorage.setItem('token', token);
+      localStorage.setItem('user', JSON.stringify(user));
     }
     return response.data;
   },
-  
+
   adminLogin: async (userData: { email: string; password: string }) => {
     const response = await api.post('/users/admin/login', userData);
     if (response.data.token) {
-      localStorage.setItem('adminToken', response.data.token);
-      localStorage.setItem('adminUser', JSON.stringify(response.data));
+      const { token, ...admin } = response.data;
+      localStorage.setItem('adminToken', token);
+      localStorage.setItem('adminUser', JSON.stringify(admin));
     }
     return response.data;
   },
@@ -111,6 +136,10 @@ export const profileAPI = {
     newPassword: string;
   }) => {
     const response = await api.put('/users/profile/password', passwordData);
+    // Other sessions are logged out by the server; keep this one with the new token.
+    if (response.data?.token) {
+      localStorage.setItem('token', response.data.token);
+    }
     return response.data;
   }
 };
@@ -217,22 +246,28 @@ export const bookingsAPI = {
     const response = await api.get('/bookings');
     return response.data;
   },
+
+  // Server-calculated price breakdown (the same formula the booking uses)
+  getQuote: async (data: { showtimeId: string; seats: string[]; promoCode?: string | null }) => {
+    const response = await api.post('/bookings/quote', data);
+    return response.data;
+  },
   
   createBooking: async (bookingData: any) => {
     const response = await api.post('/bookings', bookingData);
     return response.data;
   },
   
-  // Create a pending booking for Razorpay payment flow
+  // Create a pending booking; it is paid on Stripe Checkout and confirmed by the server's webhook
   createPendingBooking: async (bookingData: any) => {
     const response = await api.post('/bookings/pending', bookingData);
     return response.data;
   },
   
-  // Confirm a booking after successful Razorpay payment
-  confirmBooking: async (bookingId: string, paymentDetails: any) => {
-    const response = await api.put(`/bookings/${bookingId}/confirm`, paymentDetails);
-    return response.data;
+  // Start (or resume) Stripe Checkout for a pending booking. Returns { url, sessionId, holdExpiresAt }.
+  createCheckoutSession: async (bookingId: string) => {
+    const response = await api.post('/payments/checkout-session', { bookingId });
+    return response.data as { url: string; sessionId: string; holdExpiresAt: string; bookingId: string };
   },
   
   // Cancel a pending booking if payment fails or is cancelled
@@ -394,8 +429,9 @@ export const homeAPI = {
 
 // Admin Showtimes API
 export const adminShowtimesAPI = {
+  // Admins see every showtime, including past and cancelled ones
   getAll: async (params = {}) => {
-    const response = await api.get('/showtimes', { params });
+    const response = await api.get('/showtimes', { params: { all: 'true', ...params } });
     return response.data;
   },
   

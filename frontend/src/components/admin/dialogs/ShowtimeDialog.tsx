@@ -21,7 +21,7 @@ interface ShowtimeDialogProps {
     screen: string;
     date: Date;
     time: string;
-    seatsAvailable: string;
+    price: string;
     seatsTotal: string;
     status: "scheduled" | "ongoing" | "completed" | "cancelled";
   };

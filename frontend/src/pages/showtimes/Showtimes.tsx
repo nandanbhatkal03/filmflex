@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/popover";
 import { addDays, format, isSameDay, parseISO } from "date-fns";
 import { CalendarIcon, Loader2, Search } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { theatersAPI, showtimesAPI } from "@/utils/api";
@@ -34,7 +34,7 @@ interface Movie {
   _id: string;
   title: string;
   posterUrl: string;
-  duration: number;
+  duration: string;
   genre: string[];
   rating: number;
 }
@@ -60,7 +60,8 @@ interface TheaterShowtimes {
 
 const Showtimes: React.FC = () => {
   const [theaters, setTheaters] = useState<Theater[]>([]);
-  const [selectedTheater, setSelectedTheater] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  const [selectedTheater, setSelectedTheater] = useState<string | null>(searchParams.get("theater"));
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [searchQuery, setSearchQuery] = useState("");
   const [showtimesByTheater, setShowtimesByTheater] = useState<Record<string, { theater: Theater; movies: MovieShowtime[] }>>({});
@@ -257,9 +258,9 @@ const Showtimes: React.FC = () => {
                         {movie.title}
                       </Link>
                       <div className="flex items-center gap-3 mt-1">
-                        <span className="text-xs text-gray-400">{movie.duration} min</span>
+                        <span className="text-xs text-gray-400">{movie.duration}</span>
                         <Badge variant="outline" className="text-xs">
-                          {movie.rating.toFixed(1)}/5
+                          {Number(movie.rating || 0).toFixed(1)}/10
                         </Badge>
                       </div>
                     </div>
@@ -277,7 +278,7 @@ const Showtimes: React.FC = () => {
                         className="hover:bg-filmflex-primary hover:text-white transition-colors"
                         asChild
                       >
-                        <Link to={`/booking/${timeObj.id}`}>
+                        <Link to={`/movies/${movie._id}/booking?showtimeId=${timeObj.id}`}>
                           {timeObj.time}
                         </Link>
                       </Button>

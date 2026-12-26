@@ -1,223 +1,148 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { showtimesAPI } from '@/utils/api';
+import { subscribeToSeats } from '@/utils/socket';
+
+type SeatStatus = 'available' | 'selected' | 'reserved' | 'locked';
 
 interface SeatProps {
   id: string;
-  status: "available" | "selected" | "reserved" | "locked";
+  status: SeatStatus;
   onClick: (id: string) => void;
 }
 
 const Seat: React.FC<SeatProps> = ({ id, status, onClick }) => {
+  const clickable = status === 'available' || status === 'selected';
   return (
-    <div 
+    <button
+      type="button"
       className={`seat ${
-        status === "available" 
-          ? "seat-available" 
-          : status === "selected" 
-          ? "seat-selected" 
-          : status === "locked"
-          ? "seat-locked"
-          : "seat-reserved"
+        status === 'available'
+          ? 'seat-available'
+          : status === 'selected'
+          ? 'seat-selected'
+          : status === 'locked'
+          ? 'seat-locked'
+          : 'seat-reserved'
       }`}
-      onClick={() => (status === "available") && onClick(id)}
+      disabled={!clickable}
+      aria-label={`Seat ${id}, ${status}`}
+      aria-pressed={status === 'selected'}
+      onClick={() => clickable && onClick(id)}
     >
-      {id.charAt(id.length - 1)}
-    </div>
+      {id.slice(1)}
+    </button>
   );
 };
 
 interface SeatGridProps {
   showtimeId: string;
   onSeatSelect: (seats: string[]) => void;
-  initialSelectedSeats?: string[];
+  /** Change this number to reload the layout from the server (keeps still-available selections). */
+  refreshKey?: number;
+  /** Seats the server says are no longer available; they are deselected. */
+  unavailableSeats?: string[];
 }
 
-interface SeatLayoutData {
-  [row: string]: {
-    [seat: string]: {
-      id: string;
-      status: "available" | "reserved" | "locked";
-    }
-  }
+interface LayoutCell {
+  id: string;
+  status: 'available' | 'reserved' | 'locked';
+  lockedByYou?: boolean;
 }
 
-// Function to generate a default seat layout if the API call fails
-const generateDefaultSeatLayout = (showtimeId: string) => {
-  console.log('Generating default seat layout for showtime:', showtimeId);
-  
-  // Default configuration: 8 rows (A-H) with 10 seats each
-  const rows = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-  const seatsPerRow = 10;
-  const seatLayout: any = {};
-  
-  // Use a deterministic approach instead of random to prevent fluctuation
-  // We'll use the showtime ID to determine which seats are reserved
-  const showtimeIdSum = showtimeId.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  
-  rows.forEach(row => {
-    seatLayout[row] = {};
-    for (let i = 1; i <= seatsPerRow; i++) {
-      const seatId = `${row}${i}`;
-      // Use a deterministic formula based on the seat position and showtime ID
-      const isReserved = ((row.charCodeAt(0) * i + showtimeIdSum) % 10) > 7;
-      seatLayout[row][i] = {
-        id: seatId,
-        status: isReserved ? 'reserved' : 'available'
-      };
-    }
-  });
-  
-  return {
-    showtimeId,
-    seatLayout,
-    price: 299.00, // More appropriate price in Indian Rupees
-    availableSeats: 80,
-    totalSeats: 100
-  };
-};
+const MAX_SEATS = 10;
 
-const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, initialSelectedSeats = [] }) => {
+const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, refreshKey = 0, unavailableSeats = [] }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [seatLayout, setSeatLayout] = useState<SeatLayoutData>({});
-  const [seats, setSeats] = useState<Record<string, "available" | "selected" | "reserved" | "locked">>({});
   const [rows, setRows] = useState<string[]>([]);
-  const [seatsPerRow, setSeatsPerRow] = useState<number>(0);
-  const [price, setPrice] = useState<number>(0);
-  
-  // Reference to track if the component is mounted
-  const isMounted = React.useRef(true);
-  
-  // Generate default seat layout only once per showtime ID
-  const defaultLayoutRef = React.useRef<any>(null);
-  
-  // Fetch seat layout from the backend
-  useEffect(() => {
-    // Set the mounted flag to true when the component mounts
-    isMounted.current = true;
-    
-    // Cleanup function to set mounted flag to false when component unmounts
-    return () => {
-      isMounted.current = false;
-    };
+  const [seatsPerRow, setSeatsPerRow] = useState(0);
+  const [serverStatus, setServerStatus] = useState<Record<string, LayoutCell['status']>>({});
+  const [selected, setSelected] = useState<string[]>([]);
+  const [price, setPrice] = useState(0);
+  const [bookable, setBookable] = useState(true);
+  const [limitHit, setLimitHit] = useState(false);
+  const onSeatSelectRef = useRef(onSeatSelect);
+  onSeatSelectRef.current = onSeatSelect;
+
+  const updateSelected = useCallback((next: string[]) => {
+    setSelected(next);
+    onSeatSelectRef.current(next);
   }, []);
-  
-  // Effect to fetch seat layout data
-  useEffect(() => {
-    const fetchSeatLayout = async () => {
-      try {
-        // Only proceed if the component is still mounted
-        if (!isMounted.current) return;
-        
-        setLoading(true);
-        setError(null);
-        
-        console.log('Fetching seat layout for showtime:', showtimeId);
-        
-        // Generate default layout only once per showtime ID
-        if (!defaultLayoutRef.current || defaultLayoutRef.current.showtimeId !== showtimeId) {
-          defaultLayoutRef.current = generateDefaultSeatLayout(showtimeId);
+
+  const loadLayout = useCallback(async (isFirst: boolean) => {
+    try {
+      if (isFirst) setLoading(true);
+      setError(null);
+      const data = await showtimesAPI.getSeatLayout(showtimeId);
+      const status: Record<string, LayoutCell['status']> = {};
+      const mine: string[] = [];
+      const rowKeys = Object.keys(data.seatLayout);
+      for (const row of rowKeys) {
+        for (const cell of Object.values(data.seatLayout[row]) as LayoutCell[]) {
+          status[cell.id] = cell.status;
+          if (cell.lockedByYou) mine.push(cell.id);
         }
-        
-        // Use the cached default layout
-        const defaultData = defaultLayoutRef.current;
-        setSeatLayout(defaultData.seatLayout);
-        setPrice(299.00); // Updated price in Indian Rupees
-        
-        // Then try to fetch the real data from the API
-        try {
-          // Import the API here to avoid circular dependencies
-          const { showtimesAPI } = await import('@/utils/api');
-          const apiData = await showtimesAPI.getSeatLayout(showtimeId);
-          
-          // Only update if the component is still mounted
-          if (isMounted.current) {
-            // If API call succeeds, update with real data
-            console.log('API call succeeded, updating with real data');
-            setSeatLayout(apiData.seatLayout);
-            setPrice(typeof apiData.price === 'string' ? parseFloat(apiData.price) : apiData.price);
-          }
-        } catch (apiError) {
-          if (isMounted.current) {
-            console.log('Using default seat layout due to API error');
-            // We already have the default data loaded, so just log the error
-            console.error('API error fetching seat layout:', apiError);
-          }
-        }
-        
-        // Only proceed if component is still mounted
-        if (!isMounted.current) return;
-        
-        // Get the current layout (either from API or default)
-        const currentLayout = seatLayout && Object.keys(seatLayout).length > 0 ? 
-          seatLayout : defaultData.seatLayout;
-          
-        // Extract rows and seats per row - only if not already set
-        if (rows.length === 0) {
-          const rowsFromData = Object.keys(currentLayout).sort();
-          setRows(rowsFromData);
-          
-          if (rowsFromData.length > 0) {
-            const firstRow = rowsFromData[0];
-            setSeatsPerRow(Object.keys(currentLayout[firstRow]).length);
-          }
-        }
-        
-        // Convert seat layout to our internal format
-        // Only do this if seats object is empty or we have new data from API
-        if (Object.keys(seats).length === 0) {
-          const seatsFromData: Record<string, "available" | "selected" | "reserved" | "locked"> = {};
-          
-          Object.keys(currentLayout).forEach(row => {
-            Object.keys(currentLayout[row]).forEach(seatNum => {
-              const seatId = currentLayout[row][seatNum].id;
-              const status = currentLayout[row][seatNum].status;
-              seatsFromData[seatId] = status as "available" | "reserved" | "locked";
-            });
-          });
-          
-          // Apply initial selected seats if provided
-          if (initialSelectedSeats && initialSelectedSeats.length > 0) {
-            initialSelectedSeats.forEach(seatId => {
-              if (seatsFromData[seatId] === "available") {
-                seatsFromData[seatId] = "selected";
-              }
-            });
-          }
-          
-          setSeats(seatsFromData);
-        }
-        
-        setLoading(false);
-      } catch (error) {
-        console.error('Error fetching seat layout:', error);
-        setError('Failed to load seat layout. Please try again.');
-        setLoading(false);
       }
-    };
-    
-    fetchSeatLayout();
-  }, [showtimeId, initialSelectedSeats]);
-  
-  const handleSeatClick = (id: string) => {
-    const newSeats = { ...seats };
-    
-    if (newSeats[id] === "available") {
-      newSeats[id] = "selected";
-    } else if (newSeats[id] === "selected") {
-      newSeats[id] = "available";
+      setRows(rowKeys);
+      setSeatsPerRow(data.seatsPerRow || Math.max(...rowKeys.map((r) => Object.keys(data.seatLayout[r]).length)));
+      setServerStatus(status);
+      setPrice(Number(data.price) || 0);
+      setBookable(data.bookable !== false);
+      setSelected((prev) => {
+        // Keep selections that are still free; on first load, restore seats this user still holds.
+        const base = isFirst && prev.length === 0 ? mine : prev;
+        const next = base.filter((id) => status[id] === 'available');
+        onSeatSelectRef.current(next);
+        return next;
+      });
+    } catch (err: any) {
+      setError(err?.response?.status === 404 ? 'This showtime no longer exists.' : 'Failed to load the seat layout. Please try again.');
+    } finally {
+      if (isFirst) setLoading(false);
     }
-    
-    setSeats(newSeats);
-    
-    // Pass selected seats to parent component
-    const selectedSeats = Object.entries(newSeats)
-      .filter(([_, status]) => status === "selected")
-      .map(([id]) => id);
-    
-    onSeatSelect(selectedSeats);
+  }, [showtimeId]);
+
+  useEffect(() => {
+    loadLayout(true);
+  }, [loadLayout]);
+
+  useEffect(() => {
+    if (refreshKey > 0) loadLayout(false);
+  }, [refreshKey, loadLayout]);
+
+  useEffect(() => {
+    if (unavailableSeats.length) {
+      setSelected((prev) => {
+        const next = prev.filter((s) => !unavailableSeats.includes(s));
+        onSeatSelectRef.current(next);
+        return next;
+      });
+    }
+  }, [unavailableSeats]);
+
+  // Live updates from other customers. Our own locks are reloaded rather than shown as "locked".
+  useEffect(() => {
+    if (!showtimeId) return;
+    return subscribeToSeats(showtimeId, () => loadLayout(false));
+  }, [showtimeId, loadLayout]);
+
+  const handleSeatClick = (id: string) => {
+    if (selected.includes(id)) {
+      setLimitHit(false);
+      updateSelected(selected.filter((s) => s !== id));
+    } else if (selected.length >= MAX_SEATS) {
+      setLimitHit(true);
+    } else {
+      updateSelected([...selected, id]);
+    }
   };
-  
+
+  const statusOf = (id: string): SeatStatus => {
+    if (selected.includes(id)) return 'selected';
+    return serverStatus[id] || 'reserved';
+  };
+
   if (loading) {
     return (
       <div className="w-full flex flex-col items-center justify-center py-12">
@@ -231,24 +156,24 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, initialSe
     return (
       <div className="w-full flex flex-col items-center justify-center py-12">
         <p className="text-red-500 mb-4">{error}</p>
-        <button 
-          className="px-4 py-2 bg-primary text-white rounded-md"
-          onClick={() => window.location.reload()}
-        >
+        <button className="px-4 py-2 bg-primary text-white rounded-md" onClick={() => loadLayout(true)}>
           Try Again
         </button>
       </div>
     );
   }
-  
+
   return (
     <div className="w-full max-w-3xl mx-auto">
+      {!bookable && (
+        <p className="mb-6 text-center text-yellow-500">This show has started or was cancelled, so it can no longer be booked.</p>
+      )}
       <div className="mb-8 flex flex-col items-center">
         <div className="w-full h-2 bg-filmflex-primary rounded mb-10"></div>
         <div className="text-center text-muted-foreground text-sm">SCREEN</div>
       </div>
-      
-      <div className="flex justify-center mb-10">
+
+      <div className="flex justify-center mb-10 overflow-x-auto">
         <div>
           {rows.map((row) => (
             <div key={row} className="flex items-center mb-2">
@@ -256,14 +181,8 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, initialSe
               <div className="flex">
                 {Array.from({ length: seatsPerRow }).map((_, index) => {
                   const seatId = `${row}${index + 1}`;
-                  return (
-                    <Seat 
-                      key={seatId}
-                      id={seatId}
-                      status={seats[seatId] || "reserved"}
-                      onClick={handleSeatClick}
-                    />
-                  );
+                  if (!(seatId in serverStatus)) return <div key={seatId} className="seat invisible" aria-hidden />;
+                  return <Seat key={seatId} id={seatId} status={bookable ? statusOf(seatId) : 'reserved'} onClick={handleSeatClick} />;
                 })}
               </div>
               <div className="w-6 text-center font-medium text-muted-foreground">{row}</div>
@@ -271,11 +190,12 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, initialSe
           ))}
         </div>
       </div>
-      
+
       <div className="mb-6 text-center">
         <p className="text-primary font-medium">Price per seat: ₹{price.toFixed(2)}</p>
+        {limitHit && <p className="text-sm text-yellow-500 mt-1">You can book up to {MAX_SEATS} seats at a time.</p>}
       </div>
-      
+
       <div className="flex justify-center gap-6 flex-wrap">
         <div className="flex items-center">
           <div className="w-5 h-5 bg-muted rounded mr-2"></div>
@@ -291,7 +211,7 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, initialSe
         </div>
         <div className="flex items-center">
           <div className="w-5 h-5 bg-yellow-500/70 rounded mr-2"></div>
-          <span className="text-sm text-muted-foreground">Temporarily Unavailable</span>
+          <span className="text-sm text-muted-foreground">Held by another customer</span>
         </div>
       </div>
     </div>

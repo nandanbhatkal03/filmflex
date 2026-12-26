@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Settings as SettingsIcon, IndianRupee, AlertTriangle, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { adminSettingsAPI } from "@/utils/api";
+import { CONVENIENCE_FEE_PERCENT } from "@/utils/pricing";
 
 const Settings: React.FC = () => {
   const { toast } = useToast();
@@ -60,8 +61,7 @@ const Settings: React.FC = () => {
   // Payment Settings
   const [paymentSettings, setPaymentSettings] = useState({
     currency: "INR",
-    taxRate: 18,
-    convenienceFee: 20
+    convenienceFeePercent: CONVENIENCE_FEE_PERCENT
   });
   
   // Fetch settings from the backend
@@ -184,8 +184,6 @@ const Settings: React.FC = () => {
           notificationSettings,
           emailSettings
         });
-      } else if (section === 'Payment') {
-        await adminSettingsAPI.updatePaymentSettings(paymentSettings);
       }
       
       toast({
@@ -343,11 +341,9 @@ const Settings: React.FC = () => {
                     <select
                       id="time-zone"
                       className="w-full h-10 px-3 py-2 rounded-md bg-filmflex-secondary/50 border border-white/10 text-white"
+                      value="IST"
+                      disabled
                     >
-                      <option value="UTC">UTC (Coordinated Universal Time)</option>
-                      <option value="EST">EST (Eastern Standard Time)</option>
-                      <option value="CST">CST (Central Standard Time)</option>
-                      <option value="PST">PST (Pacific Standard Time)</option>
                       <option value="IST">IST (Indian Standard Time)</option>
                     </select>
                   </div>
@@ -356,13 +352,10 @@ const Settings: React.FC = () => {
                     <select
                       id="currency"
                       className="w-full h-10 px-3 py-2 rounded-md bg-filmflex-secondary/50 border border-white/10 text-white"
-                      defaultValue="INR"
+                      value="INR"
+                      disabled
                     >
                       <option value="INR">INR (Indian Rupee)</option>
-                      <option value="USD">USD (US Dollar)</option>
-                      <option value="EUR">EUR (Euro)</option>
-                      <option value="GBP">GBP (British Pound)</option>
-                      <option value="CAD">CAD (Canadian Dollar)</option>
                     </select>
                   </div>
                 </div>
@@ -519,68 +512,38 @@ const Settings: React.FC = () => {
                 Payment Settings
               </CardTitle>
               <CardDescription className="text-gray-400">
-                Configure payment options and tax settings
+                How customers are charged. These values are fixed on the server.
               </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-6">
-                <div className="space-y-4">
-                  <h3 className="text-md font-medium text-white">Currency and Tax Settings</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="currency">Currency</Label>
-                      <div className="relative">
-                        <IndianRupee className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          id="currency"
-                          value={paymentSettings.currency}
-                          onChange={(e) => setPaymentSettings({...paymentSettings, currency: e.target.value})}
-                          className="pl-10 bg-filmflex-secondary/50"
-                        />
-                      </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Currency</Label>
+                    <div className="flex items-center gap-2 rounded-md bg-filmflex-secondary/50 px-3 py-2 text-white">
+                      <IndianRupee className="h-4 w-4 text-muted-foreground" />
+                      {paymentSettings.currency || "INR"}
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="tax-rate">Tax Rate (%)</Label>
-                      <Input
-                        id="tax-rate"
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={paymentSettings.taxRate}
-                        onChange={(e) => setPaymentSettings({...paymentSettings, taxRate: Number(e.target.value)})}
-                        className="bg-filmflex-secondary/50"
-                      />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Convenience Fee</Label>
+                    <div className="rounded-md bg-filmflex-secondary/50 px-3 py-2 text-white">
+                      {paymentSettings.convenienceFeePercent ?? CONVENIENCE_FEE_PERCENT}% of the ticket subtotal
                     </div>
                   </div>
                 </div>
-                
+
                 <Separator className="bg-white/10" />
-                
-                <div className="space-y-4">
-                  <h3 className="text-md font-medium text-white">Booking Fees</h3>
-                  <div className="space-y-2">
-                    <Label htmlFor="convenience-fee">Convenience Fee (₹)</Label>
-                    <Input
-                      id="convenience-fee"
-                      type="number"
-                      min="0"
-                      value={paymentSettings.convenienceFee}
-                      onChange={(e) => setPaymentSettings({...paymentSettings, convenienceFee: Number(e.target.value)})}
-                      className="bg-filmflex-secondary/50"
-                    />
-                    <p className="text-sm text-gray-400">Fee charged per ticket for online bookings</p>
-                  </div>
+
+                <div className="space-y-2 text-sm text-gray-400">
+                  <h3 className="text-md font-medium text-white">How the total is calculated</h3>
+                  <p>Subtotal = ticket price × number of seats</p>
+                  <p>Convenience fee = {paymentSettings.convenienceFeePercent ?? CONVENIENCE_FEE_PERCENT}% of the subtotal, rounded to the nearest rupee</p>
+                  <p>Total = subtotal + convenience fee − promo discount (if any). No separate tax is added.</p>
+                  <p>Payments go through Stripe Checkout in test mode and are confirmed by Stripe's signed webhook. Refunds for cancellations are issued in full.</p>
                 </div>
               </div>
             </CardContent>
-            <CardFooter className="border-t border-white/10 pt-6">
-              <Button 
-                className="bg-filmflex-primary hover:bg-filmflex-primary/90"
-                onClick={() => handleSaveSettings("Payment")}
-              >
-                Save Payment Settings
-              </Button>
-            </CardFooter>
           </Card>
         </TabsContent>
       </Tabs>

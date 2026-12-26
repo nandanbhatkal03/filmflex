@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/contexts/AuthContext";
 import { Link } from "react-router-dom";
 import { useToast } from "@/components/ui/use-toast";
-import { profileAPI, bookingsAPI } from "@/utils/api";
+import { profileAPI, bookingsAPI, apiErrorMessage } from "@/utils/api";
 import { 
   User, 
   Mail, 
@@ -21,8 +21,6 @@ import {
   Shield,
   LogOut,
   IndianRupee,
-  Trash2,
-  Plus,
   Eye,
   EyeOff,
   Ticket
@@ -44,8 +42,33 @@ const Profile: React.FC = () => {
     name: '',
     email: '',
     phone: '',
-    location: ''
+    location: '',
+    dateOfBirth: ''
   });
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+
+  // Cancellation is allowed up to 2 hours before the show (the server enforces this too)
+  const canCancel = (booking: any) =>
+    booking.status === 'confirmed' &&
+    booking.showtimeId?.startsAt &&
+    new Date(booking.showtimeId.startsAt).getTime() - Date.now() >= 2 * 60 * 60 * 1000;
+
+  const handleCancelBooking = async (booking: any) => {
+    const ok = window.confirm(
+      `Cancel your booking for ${booking.movieId?.title || 'this movie'} (seats ${booking.seats.join(', ')})? You'll get a full refund of ₹${booking.totalAmount}.`
+    );
+    if (!ok) return;
+    try {
+      setCancellingId(booking._id);
+      const result = await bookingsAPI.cancelBooking(booking._id);
+      setBookings((prev) => prev.map((b) => (b._id === booking._id ? { ...b, status: result.booking?.status ?? 'cancelled', refund: result.booking?.refund } : b)));
+      toast({ title: 'Booking cancelled', description: result.message });
+    } catch (error: any) {
+      toast({ title: 'Could not cancel', description: apiErrorMessage(error), variant: 'destructive' });
+    } finally {
+      setCancellingId(null);
+    }
+  };
   const [passwordData, setPasswordData] = useState({
     currentPassword: '',
     newPassword: '',
@@ -55,7 +78,6 @@ const Profile: React.FC = () => {
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [bookings, setBookings] = useState<any[]>([]);
   // Define payment methods list as an empty array to avoid undefined errors
-  const paymentMethodsList: any[] = [];
 
   // Fetch profile data from API
   useEffect(() => {
@@ -68,7 +90,8 @@ const Profile: React.FC = () => {
           name: data.name || '',
           email: data.email || '',
           phone: data.phone || '',
-          location: data.location || ''
+          location: data.location || '',
+          dateOfBirth: data.dateOfBirth ? String(data.dateOfBirth).slice(0, 10) : ''
         });
         
         // Fetch user bookings
@@ -243,7 +266,9 @@ const Profile: React.FC = () => {
                               <h4 className="font-semibold text-white">{booking.movieId?.title || 'Movie'}</h4>
                               <p className="text-sm text-gray-400">{booking.theaterId?.name || 'Theater'}</p>
                               <p className="text-sm text-gray-400">
-                                {new Date(booking.showtimeId?.date).toLocaleDateString()} • {booking.showtimeId?.time}
+                                {booking.showtimeId?.date
+                                  ? new Date(`${booking.showtimeId.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+                                  : ''} • {booking.showtimeId?.time}
                               </p>
                               <p className="text-sm text-filmflex-primary">Seats: {booking.seats.join(', ')}</p>
                             </div>
@@ -255,7 +280,31 @@ const Profile: React.FC = () => {
                               <span className={`text-xs ${booking.status === 'confirmed' ? 'bg-green-500/20 text-green-500' : booking.status === 'cancelled' ? 'bg-red-500/20 text-red-500' : 'bg-yellow-500/20 text-yellow-500'} px-2 py-1 rounded`}>
                                 {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
                               </span>
+                              {booking.refund?.status && (
+                                <p className="text-xs text-gray-400 mt-1">
+                                  Refund {booking.refund.status === 'failed' ? 'pending (our team will process it)' : booking.refund.status}
+                                </p>
+                              )}
                             </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-white/5">
+                            <Link to={`/confirmation/${booking.confirmationCode}`} className="text-sm text-filmflex-primary hover:underline">
+                              View ticket ({booking.confirmationCode})
+                            </Link>
+                            {canCancel(booking) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="ml-auto border-red-500/40 text-red-400 hover:bg-red-500/10"
+                                disabled={cancellingId === booking._id}
+                                onClick={() => handleCancelBooking(booking)}
+                              >
+                                {cancellingId === booking._id ? 'Cancelling...' : 'Cancel booking'}
+                              </Button>
+                            )}
+                            {booking.status === 'confirmed' && !canCancel(booking) && new Date(booking.showtimeId?.startsAt) > new Date() && (
+                              <span className="ml-auto text-xs text-gray-500">Cancellation closes 2 hours before the show</span>
+                            )}
                           </div>
                         </div>
                       ))
@@ -334,10 +383,26 @@ const Profile: React.FC = () => {
                             id="location" 
                             value={formData.location}
                             onChange={(e) => setFormData({...formData, location: e.target.value})}
-                            placeholder="Karwar, Karnataka" 
+                            placeholder="Karwar, Karnataka"
                             className="pl-10 bg-filmflex-secondary/50"
                           />
                         </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="dateOfBirth">Date of Birth <span className="text-gray-500">(optional)</span></Label>
+                        <div className="relative">
+                          <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-500" />
+                          <Input
+                            id="dateOfBirth"
+                            type="date"
+                            max={new Date().toISOString().slice(0, 10)}
+                            value={formData.dateOfBirth}
+                            onChange={(e) => setFormData({...formData, dateOfBirth: e.target.value})}
+                            className="pl-10 bg-filmflex-secondary/50"
+                          />
+                        </div>
+                        <p className="text-xs text-gray-500">Used only for anonymous audience statistics.</p>
                       </div>
                     </div>
                     
@@ -408,46 +473,16 @@ const Profile: React.FC = () => {
                 {/* Payment Methods */}
                 <Card className="border-white/10 bg-filmflex-dark">
                   <CardHeader>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-2">
-                        <CreditCard className="h-5 w-5 text-filmflex-primary" />
-                        <CardTitle>Payment Methods</CardTitle>
-                      </div>
-                      <Button size="sm" className="bg-filmflex-primary hover:bg-filmflex-primary/90">
-                        <Plus className="h-4 w-4 mr-2" />
-                        Add Method
-                      </Button>
+                    <div className="flex items-center space-x-2">
+                      <CreditCard className="h-5 w-5 text-filmflex-primary" />
+                      <CardTitle>Payment Methods</CardTitle>
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <div className="space-y-3">
-                      {paymentMethodsList && paymentMethodsList.length > 0 ? (
-                        paymentMethodsList.map((method, index) => (
-                          <div key={index} className="p-3 border border-white/10 rounded-lg flex justify-between items-center">
-                            <div className="flex items-center space-x-3">
-                              <CreditCard className="h-5 w-5 text-filmflex-primary" />
-                              <div>
-                                <p className="font-medium">{method.cardName || 'Card'}</p>
-                                <p className="text-sm text-gray-400">**** **** **** {method.lastFour || '1234'}</p>
-                              </div>
-                            </div>
-                            <Button variant="ghost" size="sm">
-                              <Trash2 className="h-4 w-4 text-red-500" />
-                            </Button>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="text-center py-6">
-                          <div className="flex justify-center mb-4">
-                            <CreditCard className="h-12 w-12 text-gray-400" />
-                          </div>
-                          <p className="text-gray-400">No payment methods available</p>
-                          <Button className="mt-4 bg-filmflex-primary hover:bg-filmflex-primary/90">
-                            Add Payment Method
-                          </Button>
-                        </div>
-                      )}
-                    </div>
+                    <p className="text-sm text-gray-400">
+                      FilmFlex doesn't store cards. You pay on Stripe's secure checkout page each time you book,
+                      and refunds go back to the card you paid with.
+                    </p>
                   </CardContent>
                 </Card>
 

@@ -2,7 +2,7 @@
 import React from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
+import { zodResolver } from "@/lib/zodResolver";
 import { toast } from "sonner";
 import { Calendar, IndianRupee } from "lucide-react";
 import { format } from "date-fns";
@@ -41,7 +41,7 @@ const movieSchema = z.object({
   ]),
   duration: z.string().min(1, "Duration is required"),
   releaseDate: z.date({
-    required_error: "Release date is required",
+    error: "Release date is required",
   }),
   posterUrl: z.string().min(1, "Poster URL is required"),
   description: z.string().min(1, "Description is required"),

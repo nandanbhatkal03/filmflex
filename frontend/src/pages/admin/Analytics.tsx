@@ -22,7 +22,7 @@ import {
   Pie,
   Cell,
 } from "recharts";
-import { adminDashboardAPI } from "@/utils/api";
+import { adminDashboardAPI, apiErrorMessage } from "@/utils/api";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -87,6 +87,7 @@ const Analytics: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date());
   const [historyView, setHistoryView] = useState<'showtimes' | 'movies'>('showtimes');
   const [loading, setLoading] = useState<boolean>(true);
+  const [summaryStats, setSummaryStats] = useState<{ title: string; value: string; change: string; positive: boolean }[]>([]);
   const [error, setError] = useState<string | null>(null);
   
   // Date range state for ticket sales
@@ -104,460 +105,104 @@ const Analytics: React.FC = () => {
     return `₹${value.toLocaleString('en-IN')}`;
   };
 
-  // Function to fetch daily ticket sales data
+  // All figures come from the API. On failure a section is left empty and an
+  // error is shown; nothing is invented or cached in the browser.
+  const reportError = (section: string, err: unknown) => {
+    console.error(`Error fetching ${section}:`, err);
+    setError(`Some analytics could not be loaded (${section}): ${apiErrorMessage(err)}`);
+  };
+
   const fetchDailyTicketSales = async () => {
+    if (!startDate || !endDate) return;
     try {
-      if (!startDate || !endDate) return;
-      
-      const formattedStartDate = format(startDate, 'yyyy-MM-dd');
-      const formattedEndDate = format(endDate, 'yyyy-MM-dd');
-      
-      const ticketSalesData = await adminDashboardAPI.getDailyTicketSales({
-        startDate: formattedStartDate,
-        endDate: formattedEndDate
+      const data = await adminDashboardAPI.getDailyTicketSales({
+        startDate: format(startDate, 'yyyy-MM-dd'),
+        endDate: format(endDate, 'yyyy-MM-dd'),
       });
-      
-      setDailyTicketSales(ticketSalesData || []);
+      setDailyTicketSales(data || []);
     } catch (err) {
-      console.error('Error fetching daily ticket sales data:', err);
-      
-      // Fallback mock data for daily ticket sales
-      const mockData = [];
-      const currentDate = new Date();
-      
-      // Generate 30 days of mock data (15 days before and 15 days after today)
-      for (let i = -15; i < 15; i++) {
-        const date = new Date(currentDate);
-        date.setDate(currentDate.getDate() + i);
-        const formattedDate = format(date, 'yyyy-MM-dd');
-        
-        // Weekend days have higher ticket sales
-        const isWeekend = date.getDay() === 0 || date.getDay() === 6;
-        const baseTickets = isWeekend ? 180 : 80;
-        
-        // Future dates have more available tickets
-        const isFuture = i >= 0;
-        const multiplier = isFuture ? 1.5 : 1;
-        
-        // Add some randomness
-        const tickets = Math.floor(baseTickets * multiplier * (0.7 + Math.random() * 0.6));
-        
-        // Price is higher for days with more tickets sold
-        const price = 150 + (tickets > 150 ? 50 : 0);
-        
-        mockData.push({
-          date: formattedDate,
-          tickets,
-          price
-        });
-      }
-      
-      setDailyTicketSales(mockData);
+      setDailyTicketSales([]);
+      reportError('daily ticket sales', err);
     }
   };
 
-  // Function to fetch movie revenue data
   const fetchMovieRevenueData = async () => {
+    if (!startDate || !endDate) return;
     try {
-      if (!startDate || !endDate) return;
-      
-      const formattedStartDate = format(startDate, 'yyyy-MM-dd');
-      const formattedEndDate = format(endDate, 'yyyy-MM-dd');
-      
-      const movieData = await adminDashboardAPI.getMovieRevenue({
-        startDate: formattedStartDate,
-        endDate: formattedEndDate
+      const data = await adminDashboardAPI.getMovieRevenue({
+        startDate: format(startDate, 'yyyy-MM-dd'),
+        endDate: format(endDate, 'yyyy-MM-dd'),
       });
-      
-      setMovieRevenueData(movieData || []);
+      setMovieRevenueData(data || []);
     } catch (err) {
-      console.error('Error fetching movie revenue data:', err);
-      
-      // Fallback mock data for movie revenue
-      const mockMovieData = [
-        {
-          id: '1',
-          title: 'Interstellar',
-          revenue: 1250000,
-          totalSeats: 5000,
-          bookedSeats: 4200,
-          availableSeats: 800,
-          releaseDate: '2025-04-15',
-          endDate: '2025-06-15',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg'
-        },
-        {
-          id: '2',
-          title: 'Inception',
-          revenue: 980000,
-          totalSeats: 4500,
-          bookedSeats: 3800,
-          availableSeats: 700,
-          releaseDate: '2025-03-10',
-          endDate: '2025-05-20',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/9gk7adHYeDvHkCSEqAvQNLV5Uge.jpg'
-        },
-        {
-          id: '3',
-          title: 'The Dark Knight',
-          revenue: 850000,
-          totalSeats: 4000,
-          bookedSeats: 3200,
-          availableSeats: 800,
-          releaseDate: '2025-05-01',
-          endDate: '2025-07-01',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg'
-        },
-        {
-          id: '4',
-          title: 'Dune',
-          revenue: 720000,
-          totalSeats: 3800,
-          bookedSeats: 2900,
-          availableSeats: 900,
-          releaseDate: '2025-04-20',
-          endDate: '2025-06-25',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/d5NXSklXo0qyIYkgV94XAgMIckC.jpg'
-        },
-        {
-          id: '5',
-          title: 'Pulp Fiction',
-          revenue: 650000,
-          totalSeats: 3500,
-          bookedSeats: 2600,
-          availableSeats: 900,
-          releaseDate: '2025-03-25',
-          endDate: '2025-05-30',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/fIE3lAGcZDV1G6XM5KmuWnNsPp1.jpg'
-        }
-      ];
-      
-      setMovieRevenueData(mockMovieData);
+      setMovieRevenueData([]);
+      reportError('movie revenue', err);
     }
   };
-  
-  // Function to fetch historical revenue data
+
   const fetchHistoricalRevenueData = async () => {
     try {
-      const historicalData = await adminDashboardAPI.getHistoricalRevenue();
-      setHistoricalRevenueData(historicalData || []);
-      
-      // Store the data in localStorage for persistence
-      localStorage.setItem('filmflex_historical_revenue', JSON.stringify(historicalData));
+      const data = await adminDashboardAPI.getHistoricalRevenue();
+      setHistoricalRevenueData(data || []);
     } catch (err) {
-      console.error('Error fetching historical revenue data:', err);
-      
-      // Try to load from localStorage if API fails
-      const storedData = localStorage.getItem('filmflex_historical_revenue');
-      if (storedData) {
-        try {
-          setHistoricalRevenueData(JSON.parse(storedData));
-        } catch (parseErr) {
-          console.error('Error parsing stored historical data:', parseErr);
-        }
-      }
+      setHistoricalRevenueData([]);
+      reportError('historical revenue', err);
     }
   };
 
-  // Function to fetch showtime revenue data
   const fetchShowtimeRevenueData = async () => {
+    if (!selectedDate) return;
     try {
-      if (!selectedDate) return;
-      
-      const formattedDate = format(selectedDate, 'yyyy-MM-dd');
-      
-      const showtimeData = await adminDashboardAPI.getShowtimeRevenue({
-        startDate: formattedDate,
-        endDate: formattedDate
-      });
-      
-      setShowtimeRevenueData(showtimeData || []);
-      
-      // Store today's data in the historical record
-      if (format(selectedDate, 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd')) {
-        // Calculate summary data for today
-        const totalRevenue = showtimeData.reduce((sum, item) => sum + item.revenue, 0);
-        const totalSeats = showtimeData.reduce((sum, item) => sum + item.totalSeats, 0);
-        const bookedSeats = showtimeData.reduce((sum, item) => sum + item.bookedSeats, 0);
-        const availableSeats = totalSeats - bookedSeats;
-        
-        // Create a new historical entry for today
-        const todayData = {
-          date: formattedDate,
-          showtimeRevenue: [
-            {
-              date: formattedDate,
-              totalRevenue,
-              totalSeats,
-              bookedSeats,
-              availableSeats,
-              showtimes: showtimeData.length
-            }
-          ],
-          movieRevenue: []
-        };
-        
-        // Group by movie to create movie revenue entries
-        const movieMap = new Map();
-        showtimeData.forEach(showtime => {
-          if (!movieMap.has(showtime.movieId)) {
-            movieMap.set(showtime.movieId, {
-              date: formattedDate,
-              movieId: showtime.movieId,
-              title: showtime.movieTitle,
-              revenue: 0,
-              totalSeats: 0,
-              bookedSeats: 0,
-              availableSeats: 0,
-              posterUrl: showtime.posterUrl
-            });
-          }
-          
-          const movieData = movieMap.get(showtime.movieId);
-          movieData.revenue += showtime.revenue;
-          movieData.totalSeats += showtime.totalSeats;
-          movieData.bookedSeats += showtime.bookedSeats;
-          movieData.availableSeats += showtime.availableSeats;
-        });
-        
-        todayData.movieRevenue = Array.from(movieMap.values());
-        
-        // Update historical data with today's data
-        setHistoricalRevenueData(prev => {
-          // Remove today's entry if it exists
-          const filtered = prev.filter(item => item.date !== formattedDate);
-          // Add the new entry
-          return [...filtered, todayData];
-        });
-        
-        // Update localStorage
-        setTimeout(() => {
-          const updatedData = JSON.stringify([...historicalRevenueData.filter(item => item.date !== formattedDate), todayData]);
-          localStorage.setItem('filmflex_historical_revenue', updatedData);
-        }, 500);
-      }
+      const day = format(selectedDate, 'yyyy-MM-dd');
+      const data = await adminDashboardAPI.getShowtimeRevenue({ startDate: day, endDate: day });
+      setShowtimeRevenueData(data || []);
     } catch (err) {
-      console.error('Error fetching showtime revenue data:', err);
-      
-      // Fallback mock data for showtime revenue
-      const mockShowtimeData = [
-        {
-          id: '1',
-          movieId: '1',
-          movieTitle: 'Interstellar',
-          theaterId: 't1',
-          theaterName: 'FilmFlex Plaza',
-          date: format(selectedDate || new Date(), 'yyyy-MM-dd'),
-          time: '10:00 AM',
-          revenue: 42500,
-          totalSeats: 120,
-          bookedSeats: 85,
-          availableSeats: 35,
-          price: 500,
-          screen: 'IMAX',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg'
-        },
-        {
-          id: '2',
-          movieId: '1',
-          movieTitle: 'Interstellar',
-          theaterId: 't1',
-          theaterName: 'FilmFlex Plaza',
-          date: format(selectedDate || new Date(), 'yyyy-MM-dd'),
-          time: '1:30 PM',
-          revenue: 38000,
-          totalSeats: 120,
-          bookedSeats: 76,
-          availableSeats: 44,
-          price: 500,
-          screen: 'IMAX',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg'
-        },
-        {
-          id: '3',
-          movieId: '2',
-          movieTitle: 'Inception',
-          theaterId: 't2',
-          theaterName: 'CineWorld Complex',
-          date: format(selectedDate || new Date(), 'yyyy-MM-dd'),
-          time: '11:15 AM',
-          revenue: 32400,
-          totalSeats: 90,
-          bookedSeats: 72,
-          availableSeats: 18,
-          price: 450,
-          screen: 'Standard',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/9gk7adHYeDvHkCSEqAvQNLV5Uge.jpg'
-        },
-        {
-          id: '4',
-          movieId: '3',
-          movieTitle: 'The Dark Knight',
-          theaterId: 't3',
-          theaterName: 'Silver Screen Cinemas',
-          date: format(selectedDate || new Date(), 'yyyy-MM-dd'),
-          time: '4:45 PM',
-          revenue: 28800,
-          totalSeats: 80,
-          bookedSeats: 64,
-          availableSeats: 16,
-          price: 450,
-          screen: 'Dolby',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg'
-        },
-        {
-          id: '5',
-          movieId: '4',
-          movieTitle: 'Dune',
-          theaterId: 't1',
-          theaterName: 'FilmFlex Plaza',
-          date: format(selectedDate || new Date(), 'yyyy-MM-dd'),
-          time: '7:30 PM',
-          revenue: 45000,
-          totalSeats: 100,
-          bookedSeats: 90,
-          availableSeats: 10,
-          price: 500,
-          screen: 'Premium',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/d5NXSklXo0qyIYkgV94XAgMIckC.jpg'
-        },
-        {
-          id: '6',
-          movieId: '5',
-          movieTitle: 'Pulp Fiction',
-          theaterId: 't4',
-          theaterName: 'Retro Picture House',
-          date: format(selectedDate || new Date(), 'yyyy-MM-dd'),
-          time: '8:00 PM',
-          revenue: 22500,
-          totalSeats: 75,
-          bookedSeats: 50,
-          availableSeats: 25,
-          price: 450,
-          screen: 'Standard',
-          posterUrl: 'https://image.tmdb.org/t/p/w500/fIE3lAGcZDV1G6XM5KmuWnNsPp1.jpg'
-        }
-      ];
-      
-      setShowtimeRevenueData(mockShowtimeData);
+      setShowtimeRevenueData([]);
+      reportError('showtime revenue', err);
     }
   };
 
-  // Load historical data from localStorage on component mount
-  useEffect(() => {
-    const storedData = localStorage.getItem('filmflex_historical_revenue');
-    if (storedData) {
-      try {
-        setHistoricalRevenueData(JSON.parse(storedData));
-      } catch (err) {
-        console.error('Error parsing stored historical data:', err);
-      }
-    }
-  }, []);
-
-  // Fetch data from backend
   useEffect(() => {
     const fetchData = async () => {
-      try {
-        setLoading(true);
-        
-        // Fetch monthly revenue data
-        const monthlyRevenueData = await adminDashboardAPI.getMonthlyRevenue();
-        setRevenueData(monthlyRevenueData);
-        
-        // Fetch top movies data
-        const topMovies = await adminDashboardAPI.getTopMovies();
-        const formattedTopMovies = topMovies.map((movie: any) => ({
+      setLoading(true);
+      setError(null);
+      const [monthly, topMovies, occupancy, demographics, weekly, stats] = await Promise.allSettled([
+        adminDashboardAPI.getMonthlyRevenue(),
+        adminDashboardAPI.getTopMovies(),
+        adminDashboardAPI.getTheaterOccupancy(),
+        adminDashboardAPI.getAudienceDemographics(),
+        adminDashboardAPI.getWeeklyTrends(),
+        adminDashboardAPI.getStats(),
+      ]);
+      if (stats.status === 'fulfilled') setSummaryStats(stats.value?.stats || []);
+      else reportError('summary', stats.reason);
+
+      if (monthly.status === 'fulfilled') setRevenueData(monthly.value || []);
+      else reportError('monthly revenue', monthly.reason);
+
+      if (topMovies.status === 'fulfilled') {
+        setTopMoviesData((topMovies.value || []).map((movie: any) => ({
           name: movie.title,
-          tickets: parseInt(movie.bookings),
-        }));
-        setTopMoviesData(formattedTopMovies);
-        
-        // Fetch theater occupancy data
-        const theaterOccupancy = await adminDashboardAPI.getTheaterOccupancy();
-        setTheaterData(theaterOccupancy);
-        
-        // Fetch audience demographics data
-        const demographics = await adminDashboardAPI.getAudienceDemographics();
-        setDemographicsData(demographics);
-        
-        // Fetch weekly booking trends
-        const weeklyData = await adminDashboardAPI.getWeeklyTrends();
-        setWeeklyTrends(weeklyData);
-        
-        // Fetch daily ticket sales data
-        await fetchDailyTicketSales();
-        
-        // Fetch movie revenue data
-        await fetchMovieRevenueData();
-        
-        // Fetch showtime revenue data
-        await fetchShowtimeRevenueData();
-        
-        // Fetch historical revenue data
-        await fetchHistoricalRevenueData();
-        
-        setLoading(false);
-      } catch (err) {
-        console.error('Error fetching analytics data:', err);
-        setError('Failed to load analytics data. Please try again later.');
-        setLoading(false);
-        
-        // Fallback to mock data if API fails
-        setRevenueData([
-          { month: 'Jan', revenue: 1240000 },
-          { month: 'Feb', revenue: 1480000 },
-          { month: 'Mar', revenue: 1820000 },
-          { month: 'Apr', revenue: 1710000 },
-          { month: 'May', revenue: 1930000 },
-          { month: 'Jun', revenue: 2350000 },
-          { month: 'Jul', revenue: 2580000 },
-          { month: 'Aug', revenue: 2190000 },
-          { month: 'Sep', revenue: 2030000 },
-          { month: 'Oct', revenue: 2470000 },
-          { month: 'Nov', revenue: 2640000 },
-          { month: 'Dec', revenue: 3210000 },
-        ]);
-        
-        setTopMoviesData([
-          { name: 'Interstellar', tickets: 1854 },
-          { name: 'Inception', tickets: 1456 },
-          { name: 'Dune', tickets: 1245 },
-          { name: 'The Dark Knight', tickets: 876 },
-          { name: 'Pulp Fiction', tickets: 654 },
-        ]);
-        
-        setTheaterData([
-          { name: 'FilmFlex Plaza', value: 85 },
-          { name: 'CineWorld Complex', value: 72 },
-          { name: 'Silver Screen Cinemas', value: 68 },
-          { name: 'Retro Picture House', value: 63 },
-          { name: 'IMAX Experience', value: 91 },
-        ]);
-        
-        setDemographicsData([
-          { name: '18-24', value: 32 },
-          { name: '25-34', value: 38 },
-          { name: '35-44', value: 15 },
-          { name: '45-54', value: 8 },
-          { name: '55+', value: 7 },
-        ]);
-        
-        setWeeklyTrends([
-          { day: 'Mon', tickets: 124 },
-          { day: 'Tue', tickets: 85 },
-          { day: 'Wed', tickets: 90 },
-          { day: 'Thu', tickets: 135 },
-          { day: 'Fri', tickets: 210 },
-          { day: 'Sat', tickets: 290 },
-          { day: 'Sun', tickets: 250 },
-        ]);
-      }
+          tickets: Number(movie.bookings) || 0,
+        })));
+      } else reportError('top movies', topMovies.reason);
+
+      if (occupancy.status === 'fulfilled') setTheaterData(occupancy.value || []);
+      else reportError('theater occupancy', occupancy.reason);
+
+      if (demographics.status === 'fulfilled') setDemographicsData(demographics.value || []);
+      else reportError('audience demographics', demographics.reason);
+
+      if (weekly.status === 'fulfilled') setWeeklyTrends(weekly.value || []);
+      else reportError('weekly trends', weekly.reason);
+
+      await fetchHistoricalRevenueData();
+      setLoading(false);
     };
-    
+
     fetchData();
   }, []);
-  
+
   // Refetch daily ticket sales and movie revenue when date range changes
   useEffect(() => {
     fetchDailyTicketSales();
@@ -890,7 +535,7 @@ const Analytics: React.FC = () => {
                   Historical Revenue & Seat Availability
                 </CardTitle>
                 <CardDescription className="text-gray-400">
-                  Daily revenue and seat data stored for historical analysis
+                  Daily revenue and seat totals from confirmed bookings
                 </CardDescription>
               </div>
               <div className="mt-4 md:mt-0 flex items-center space-x-2">
@@ -914,7 +559,7 @@ const Analytics: React.FC = () => {
           <CardContent>
             {historicalRevenueData.length === 0 ? (
               <div className="text-center py-8 text-gray-400">
-                No historical data available yet. Data will be collected and stored as you use the system.
+                No confirmed bookings yet, so there is no revenue history to show.
               </div>
             ) : (
               <div className="space-y-6">
@@ -1121,18 +766,16 @@ const Analytics: React.FC = () => {
       
       {/* Statistics Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        {[
-          { title: "Total Revenue", value: "₹20,625,500", change: "+24%", color: "bg-green-500/20 text-green-500" },
-          { title: "Tickets Sold", value: "28,645", change: "+12%", color: "bg-blue-500/20 text-blue-500" },
-          { title: "Active Users", value: "14,532", change: "+18%", color: "bg-purple-500/20 text-purple-500" },
-          { title: "Avg. Booking Value", value: "₹1,805.25", change: "+5%", color: "bg-yellow-500/20 text-yellow-500" },
-        ].map((stat, index) => (
+        {summaryStats.length === 0 && (
+          <div className="text-sm text-gray-400 md:col-span-4">Summary figures are unavailable.</div>
+        )}
+        {summaryStats.map((stat, index) => (
           <Card key={index} className="bg-filmflex-dark border-white/10">
             <CardContent className="p-6">
               <div className="text-gray-400 text-sm">{stat.title}</div>
               <div className="text-white text-2xl font-bold mt-2">{stat.value}</div>
-              <div className={`${stat.color} text-xs px-2 py-1 rounded-full w-fit mt-2`}>
-                {stat.change} from last month
+              <div className={`${stat.positive ? "bg-green-500/20 text-green-500" : "bg-red-500/20 text-red-500"} text-xs px-2 py-1 rounded-full w-fit mt-2`}>
+                {stat.change}
               </div>
             </CardContent>
           </Card>

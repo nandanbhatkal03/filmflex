@@ -1,1539 +1,292 @@
-# 🎬 FlimFlex – Real-Time Movie Ticket Booking System
+# 🎬 FlimFlex: Movie Ticket Booking
 
-FlimFlex is a full-stack **real-time movie ticket booking platform** built using the **MERN stack**. It provides users with a seamless movie discovery and ticket-booking experience, including interactive seat selection, real-time seat availability, temporary seat locking, online payments, booking history, and automated notifications.
+FlimFlex is a full-stack movie ticket booking app (MongoDB, Express, React, Node.js). Users browse movies, pick a showtime, hold seats for 5 minutes, pay with Stripe Checkout (test mode), and get a confirmation they can print, share or cancel. Admins manage movies, theaters and showtimes and see dashboards built from real bookings.
 
-The platform also provides an **admin dashboard** for managing movies, theaters, screens, showtimes, bookings, and analytics.
+Everything here runs on free tiers. Nothing needs a credit card.
 
 ---
 
-## 📌 Project Overview
+## Contents
 
-FlimFlex is designed to simulate a modern online movie ticket booking platform.
+1. [Features](#features)
+2. [How booking and payment work](#how-booking-and-payment-work)
+3. [Setup](#setup)
+4. [Environment variables](#environment-variables)
+5. [Stripe: local testing](#stripe-local-testing)
+6. [Running the tests](#running-the-tests)
+7. [API reference](#api-reference)
+8. [Project structure](#project-structure)
+9. [Known limitations](#known-limitations)
 
-### User Workflow
+---
+
+## Features
+
+**Customers**
+- Register, log in, reset a forgotten password by email, change password (this logs out other sessions).
+- Browse movies by genre, see theaters and showtimes by date.
+- Live seat map: seats others are holding or have booked update in real time (Socket.IO).
+- Seats are held for **5 minutes**, all or nothing. If two people pick the same seat at once, exactly one gets it; the other sees which seats were taken.
+- Promo codes from the Offers page, checked and applied on the server.
+- Price = ticket price × seats + **5% convenience fee** − promo discount. The server computes every amount; the browser only displays it.
+- Pay on Stripe's hosted Checkout page (test mode, cards only).
+- Confirmation page with a QR code, print and share; booking history in the profile.
+- Cancel a booking up to **2 hours before the show** for a full refund.
+- Confirmation, cancellation and password-reset emails (free Ethereal test inbox by default, or Gmail).
+
+**Admins**
+- Manage movies, theaters and showtimes. The server refuses changes that would break existing bookings, such as deleting a movie that has bookings, rescheduling a showtime with sold seats, or overlapping showtimes on one screen.
+- Cancelling a showtime refunds every booking for it automatically.
+- Dashboard and analytics from confirmed bookings: revenue, tickets, occupancy, top movies, demographics (from optional dates of birth), daily, weekly and monthly trends.
+- Site settings, feature toggles (for example, turning online booking off), notification settings.
+
+**Not included:** SMS notifications, saved cards, ticket types (child, premium), loyalty points, and the guest checkout UI (all pages require login).
+
+---
+
+## How booking and payment work
 
 ```text
-Browse Movies
-     ↓
-Search / Filter Movies
-     ↓
-View Movie Details
-     ↓
-Select Theater
-     ↓
-Select Date & Showtime
-     ↓
-Select Seats
-     ↓
-Select Ticket Types
-     ↓
-Review Booking
-     ↓
-5-Minute Seat Lock
-     ↓
-Razorpay Payment
-     ↓
-Payment Verification
-     ↓
-Booking Confirmation
-     ↓
-Email / SMS Notification
+Select seats ──► lock (5 min hold) ──► Checkout page (server quote)
+     ──► "Pay with Stripe": pending booking + Stripe Checkout session
+     ──► customer pays on Stripe ──► Stripe calls our signed webhook
+     ──► server verifies, books the seats atomically ──► confirmed
+     ──► /booking/return page sees "confirmed" ──► /confirmation/FLX-XXXXXXXX
 ```
 
-### Admin Workflow
+**Seat locks are atomic.** Seat state lives on the showtime document. One conditional MongoDB update locks, or books, all requested seats or none. Expired locks count as free, and a sweeper clears them every 30 seconds.
 
-```text
-Admin Login
-     ↓
-Admin Dashboard
-     ├── Manage Movies
-     ├── Manage Theaters
-     ├── Manage Screens
-     ├── Manage Showtimes
-     ├── Manage Bookings
-     └── View Analytics
-```
+**Only the webhook confirms a booking.** The redirect back from Stripe proves nothing. `POST /api/payments/stripe/webhook` checks the `Stripe-Signature` header against `STRIPE_WEBHOOK_SECRET`. Before confirming, it also checks:
+- the session is this booking's current session;
+- the session is complete and paid;
+- the amount matches the booking's total in paise;
+- the currency is INR;
+- the event is not live mode.
+
+**Duplicate events are safe.** Stripe can deliver an event more than once. Each event id is stored once, so a repeat gets `200 {"duplicate": true}` and does nothing. A booking can also only be claimed by one payment, so two concurrent deliveries can't both confirm or refund.
+
+**The 5-minute hold and the 30-minute Stripe minimum.** Stripe won't create a Checkout session that expires in less than 30 minutes. FlimFlex handles this as follows:
+1. Clicking Pay renews the seat hold once, to a fresh 5 minutes.
+2. The Stripe session is created with a 31-minute lifetime.
+3. When the 5-minute hold ends, the server's sweeper closes the Stripe session early (Stripe's expire API), so it can't be paid any more.
+4. If a payment completes in the last instant and someone else has taken a seat by the time the webhook arrives, the booking is cancelled and the payment refunded in full. If the seats are still free, the booking is confirmed.
+
+**Refunds** go through Stripe in full: customer cancellations (2-hour rule), lost seats, cancelled showtimes, and payments that arrive for a booking the customer had already cancelled. Each refund request carries an idempotency key, so a retry never refunds twice. `refund.*` webhooks keep the refund status up to date.
+
+**Test mode only.** The server refuses to start with `sk_live_`, `rk_live_` or `pk_live_` keys, and ignores live-mode events. There is no payment mock.
 
 ---
 
-# ✨ Features
+## Setup
 
-## 👤 User Features
+You need **Node.js 20 or newer** (built and tested with Node 24) and **git**. Every service below has a free tier with no card.
 
-- User registration and login
-- JWT-based authentication
-- Secure password hashing
-- Forgot password functionality
-- Reset password functionality
-- User profile management
-- Browse movies
-- Search movies by title
-- Filter movies by:
-  - Genre
-  - Location
-  - Date
-  - Release date
-  - Popularity
-- View movie details
-- Movie poster
-- Movie synopsis
-- Cast and crew information
-- Movie trailer / short clips
-- Theater listing
-- Showtime listing
-- Date and time selection
-- Interactive seat-map UI
-- Different ticket types:
-  - Regular
-  - Premium
-  - Child
-- Real-time seat availability
-- 5-minute temporary seat locking
-- Automatic seat release after timeout
-- Real-time total price calculation
-- Razorpay payment integration
-- Payment success/failure handling
-- Booking confirmation
-- Booking history
-- Profile management
-- Email confirmation using Nodemailer
-- SMS confirmation using Twilio
-
----
-
-# 🛠️ Admin Features
-
-- Admin authentication
-- Dashboard overview
-- Movie CRUD operations
-- Theater CRUD operations
-- Screen management
-- Showtime CRUD operations
-- Booking management
-- Revenue statistics
-- Booking statistics
-- Popular movie statistics
-- Chart-based analytics
-- Admin-only protected routes
-
----
-
-# ⚡ Real-Time Seat Booking
-
-FlimFlex uses **Socket.io** to synchronize seat availability between users in real time.
-
-When a user selects a seat:
-
-```text
-Available
-    │
-    ▼
-User selects seat
-    │
-    ▼
-Seat validation
-    │
-    ▼
-Seat temporarily locked
-    │
-    ├───────────────┐
-    │               │
-    ▼               ▼
-Payment Success   Payment Failure / Timeout
-    │               │
-    ▼               ▼
-  Booked          Released
-    │               │
-    └───────┬───────┘
-            ▼
-     Socket.io Update
-            │
-            ▼
-     Other users see
-     updated seat state
-```
-
-### Seat States
-
-```text
-available
-held
-booked
-```
-
-### Temporary Hold
-
-A selected seat is held for **5 minutes** while the user completes checkout.
-
-If payment is completed successfully:
-
-```text
-held → booked
-```
-
-If payment fails or the hold expires:
-
-```text
-held → available
-```
-
----
-
-# 🏗️ System Architecture
-
-```text
-                         ┌───────────────────┐
-                         │       Users       │
-                         └─────────┬─────────┘
-                                   │
-                                   ▼
-                    ┌──────────────────────────┐
-                    │      React Frontend      │
-                    │      Vite + JavaScript   │
-                    │      Material UI + CSS   │
-                    └────────────┬─────────────┘
-                                 │
-                    ┌────────────┴────────────┐
-                    │                         │
-                    ▼                         ▼
-              REST API                  Socket.io
-                    │                         │
-                    └────────────┬────────────┘
-                                 ▼
-                    ┌──────────────────────────┐
-                    │      Express Server      │
-                    │         Node.js          │
-                    └────────────┬─────────────┘
-                                 │
-              ┌──────────────────┼──────────────────┐
-              │                  │                  │
-              ▼                  ▼                  ▼
-          MongoDB             Razorpay         Notifications
-                                                   │
-                                             ┌─────┴─────┐
-                                             ▼           ▼
-                                         Nodemailer    Twilio
-```
-
----
-
-# 🧰 Technology Stack
-
-## Frontend
-
-| Technology | Purpose |
-|---|---|
-| React.js | User interface |
-| Vite | Frontend development/build tool |
-| JavaScript | Programming language |
-| Material UI | UI components |
-| CSS | Responsive styling |
-| React Router | Client-side routing |
-| Axios | API communication |
-| Socket.io Client | Real-time seat updates |
-| Chart.js | Admin analytics |
-
-## Backend
-
-| Technology | Purpose |
-|---|---|
-| Node.js | Runtime environment |
-| Express.js | REST API framework |
-| MongoDB | Database |
-| Mongoose | MongoDB ODM |
-| JWT | Authentication |
-| bcrypt | Password hashing |
-| Socket.io | Real-time communication |
-| Razorpay | Online payments |
-| Nodemailer | Email notifications |
-| Twilio | SMS notifications |
-
-## Development Tools
-
-- Git
-- GitHub
-- VS Code
-- Postman
-- MongoDB Compass
-
----
-
-# 📂 Project Structure
-
-```text
-FlimFlex/
-│
-├── frontend/
-│   │
-│   ├── public/
-│   │
-│   ├── src/
-│   │   ├── assets/
-│   │   │
-│   │   ├── components/
-│   │   │   ├── Navbar.jsx
-│   │   │   ├── Footer.jsx
-│   │   │   ├── MovieCard.jsx
-│   │   │   ├── MovieGrid.jsx
-│   │   │   ├── SeatMap.jsx
-│   │   │   ├── ShowtimeCard.jsx
-│   │   │   ├── TicketTypeSelector.jsx
-│   │   │   └── ProtectedRoute.jsx
-│   │   │
-│   │   ├── pages/
-│   │   │   ├── Home.jsx
-│   │   │   ├── Login.jsx
-│   │   │   ├── Register.jsx
-│   │   │   ├── ForgotPassword.jsx
-│   │   │   ├── ResetPassword.jsx
-│   │   │   ├── MovieDetails.jsx
-│   │   │   ├── Showtimes.jsx
-│   │   │   ├── SeatSelection.jsx
-│   │   │   ├── Checkout.jsx
-│   │   │   ├── BookingConfirmation.jsx
-│   │   │   ├── Profile.jsx
-│   │   │   └── BookingHistory.jsx
-│   │   │
-│   │   ├── admin/
-│   │   │   ├── AdminDashboard.jsx
-│   │   │   ├── ManageMovies.jsx
-│   │   │   ├── ManageTheaters.jsx
-│   │   │   ├── ManageShowtimes.jsx
-│   │   │   ├── ManageBookings.jsx
-│   │   │   └── Analytics.jsx
-│   │   │
-│   │   ├── services/
-│   │   │   ├── api.js
-│   │   │   ├── authService.js
-│   │   │   ├── movieService.js
-│   │   │   ├── bookingService.js
-│   │   │   └── paymentService.js
-│   │   │
-│   │   ├── context/
-│   │   │   ├── AuthContext.jsx
-│   │   │   └── BookingContext.jsx
-│   │   │
-│   │   ├── hooks/
-│   │   │   └── useSocket.js
-│   │   │
-│   │   ├── utils/
-│   │   │   ├── formatCurrency.js
-│   │   │   └── constants.js
-│   │   │
-│   │   ├── App.jsx
-│   │   ├── main.jsx
-│   │   └── index.css
-│   │
-│   ├── .env
-│   ├── package.json
-│   └── vite.config.js
-│
-├── backend/
-│   │
-│   ├── config/
-│   │   ├── db.js
-│   │   └── razorpay.js
-│   │
-│   ├── controllers/
-│   │   ├── authController.js
-│   │   ├── userController.js
-│   │   ├── movieController.js
-│   │   ├── theaterController.js
-│   │   ├── showtimeController.js
-│   │   ├── seatController.js
-│   │   ├── bookingController.js
-│   │   ├── paymentController.js
-│   │   └── adminController.js
-│   │
-│   ├── middleware/
-│   │   ├── authMiddleware.js
-│   │   ├── adminMiddleware.js
-│   │   ├── errorHandler.js
-│   │   └── notFound.js
-│   │
-│   ├── models/
-│   │   ├── User.js
-│   │   ├── Movie.js
-│   │   ├── Theater.js
-│   │   ├── Screen.js
-│   │   ├── Showtime.js
-│   │   ├── Seat.js
-│   │   └── Booking.js
-│   │
-│   ├── routes/
-│   │   ├── authRoutes.js
-│   │   ├── userRoutes.js
-│   │   ├── movieRoutes.js
-│   │   ├── theaterRoutes.js
-│   │   ├── showtimeRoutes.js
-│   │   ├── seatRoutes.js
-│   │   ├── bookingRoutes.js
-│   │   ├── paymentRoutes.js
-│   │   └── adminRoutes.js
-│   │
-│   ├── services/
-│   │   ├── emailService.js
-│   │   ├── smsService.js
-│   │   ├── paymentService.js
-│   │   └── seatLockService.js
-│   │
-│   ├── sockets/
-│   │   └── seatSocket.js
-│   │
-│   ├── utils/
-│   │   ├── generateToken.js
-│   │   ├── generateBookingId.js
-│   │   └── validators.js
-│   │
-│   ├── app.js
-│   ├── server.js
-│   ├── .env
-│   ├── package.json
-│   └── README.md
-│
-└── README.md
-```
-
----
-
-# 🗄️ Database Design
-
-FlimFlex uses MongoDB with Mongoose.
-
-## Collections
-
-```text
-Users
-Movies
-Theaters
-Screens
-Showtimes
-Seats
-Bookings
-```
-
----
-
-## 👤 User Schema
-
-```text
-User
-│
-├── name
-├── email
-├── password
-├── phone
-├── role
-├── profileImage
-├── createdAt
-└── updatedAt
-```
-
-Possible roles:
-
-```text
-user
-admin
-```
-
----
-
-## 🎬 Movie Schema
-
-```text
-Movie
-│
-├── title
-├── description
-├── genre
-├── language
-├── duration
-├── releaseDate
-├── poster
-├── trailerUrl
-├── cast
-├── crew
-├── rating
-├── popularity
-├── status
-├── createdAt
-└── updatedAt
-```
-
----
-
-## 🏢 Theater Schema
-
-```text
-Theater
-│
-├── name
-├── location
-├── address
-├── city
-├── screens
-├── facilities
-├── createdAt
-└── updatedAt
-```
-
----
-
-## 🖥️ Screen Schema
-
-```text
-Screen
-│
-├── theater
-├── name
-├── capacity
-├── rows
-├── columns
-└── seatConfiguration
-```
-
----
-
-## 🕐 Showtime Schema
-
-```text
-Showtime
-│
-├── movie
-├── theater
-├── screen
-├── date
-├── startTime
-├── endTime
-├── ticketPrices
-└── status
-```
-
----
-
-## 💺 Seat Schema
-
-Seats are associated with a particular showtime.
-
-```text
-Seat
-│
-├── showtime
-├── seatNumber
-├── row
-├── column
-├── seatType
-├── status
-├── heldBy
-├── holdExpiresAt
-└── bookingId
-```
-
-### Seat Types
-
-```text
-regular
-premium
-child
-```
-
-### Seat Status
-
-```text
-available
-held
-booked
-```
-
----
-
-## 🎟️ Booking Schema
-
-```text
-Booking
-│
-├── bookingId
-├── user
-├── showtime
-├── movie
-├── theater
-├── seats
-├── ticketTypes
-├── totalAmount
-├── paymentId
-├── paymentStatus
-├── bookingStatus
-├── bookedAt
-└── createdAt
-```
-
----
-
-# 🔐 Authentication
-
-FlimFlex uses JWT-based authentication.
-
-## Registration Flow
-
-```text
-User
- ↓
-Register Form
- ↓
-Validate Input
- ↓
-Check Existing Email
- ↓
-Hash Password
- ↓
-Save User
- ↓
-Generate JWT
- ↓
-Login / Redirect
-```
-
-## Login Flow
-
-```text
-Email + Password
-        ↓
-Validate Credentials
-        ↓
-Compare Password
-        ↓
-Generate JWT
-        ↓
-Return Token
-        ↓
-Authenticated User
-```
-
-Passwords are never stored as plain text.
-
----
-
-# 🔑 API Documentation
-
-All API routes are prefixed with:
-
-```text
-/api
-```
-
----
-
-## Authentication APIs
-
-### Register
-
-```http
-POST /api/auth/register
-```
-
-Request:
-
-```json
-{
-  "name": "John Doe",
-  "email": "john@example.com",
-  "password": "password123"
-}
-```
-
----
-
-### Login
-
-```http
-POST /api/auth/login
-```
-
-Request:
-
-```json
-{
-  "email": "john@example.com",
-  "password": "password123"
-}
-```
-
----
-
-### Forgot Password
-
-```http
-POST /api/auth/forgot-password
-```
-
----
-
-### Reset Password
-
-```http
-POST /api/auth/reset-password/:token
-```
-
----
-
-# 🎬 Movie APIs
-
-```http
-GET    /api/movies
-GET    /api/movies/:id
-POST   /api/movies
-PUT    /api/movies/:id
-DELETE /api/movies/:id
-```
-
-### Query Parameters
-
-Example:
-
-```text
-GET /api/movies?genre=Action
-GET /api/movies?search=Avatar
-GET /api/movies?sort=popularity
-GET /api/movies?releaseDate=2026-10-01
-```
-
----
-
-# 🏢 Theater APIs
-
-```http
-GET    /api/theaters
-GET    /api/theaters/:id
-POST   /api/theaters
-PUT    /api/theaters/:id
-DELETE /api/theaters/:id
-```
-
----
-
-# 🕐 Showtime APIs
-
-```http
-GET    /api/showtimes
-GET    /api/showtimes/:id
-POST   /api/showtimes
-PUT    /api/showtimes/:id
-DELETE /api/showtimes/:id
-```
-
----
-
-# 💺 Seat APIs
-
-```http
-GET  /api/seats/:showtimeId
-POST /api/seats/lock
-POST /api/seats/unlock
-```
-
----
-
-# 🎟️ Booking APIs
-
-```http
-POST /api/bookings
-GET  /api/bookings
-GET  /api/bookings/:id
-PUT  /api/bookings/:id/cancel
-```
-
----
-
-# 💳 Payment APIs
-
-```http
-POST /api/payment/create-order
-POST /api/payment/verify
-```
-
----
-
-# 👨‍💼 Admin APIs
-
-Admin routes require:
-
-```text
-JWT Authentication
-+
-Admin Role
-```
-
-Example:
-
-```http
-GET    /api/admin/dashboard
-GET    /api/admin/analytics
-
-POST   /api/admin/movies
-PUT    /api/admin/movies/:id
-DELETE /api/admin/movies/:id
-
-POST   /api/admin/theaters
-PUT    /api/admin/theaters/:id
-DELETE /api/admin/theaters/:id
-
-POST   /api/admin/showtimes
-PUT    /api/admin/showtimes/:id
-DELETE /api/admin/showtimes/:id
-```
-
----
-
-# 🔌 Socket.io Events
-
-The application uses Socket.io for real-time seat synchronization.
-
-## Client → Server
-
-```text
-join_showtime
-lock_seats
-unlock_seats
-leave_showtime
-```
-
-## Server → Client
-
-```text
-seat_locked
-seat_unlocked
-seat_booked
-seat_expired
-seat_state_updated
-```
-
-Example:
-
-```javascript
-socket.emit("join_showtime", {
-  showtimeId
-});
-
-socket.emit("lock_seats", {
-  showtimeId,
-  seatIds
-});
-```
-
-The server broadcasts the updated state to other clients connected to the same showtime.
-
----
-
-# ⏱️ Seat Locking Logic
-
-Seat locking must be performed on the backend rather than relying only on the frontend.
-
-## Lock Flow
-
-```text
-Client
-  ↓
-Request seat lock
-  ↓
-Start MongoDB transaction
-  ↓
-Check seat status
-  ↓
-Check existing hold expiry
-  ↓
-If available → hold seat
-  ↓
-Set heldBy
-  ↓
-Set holdExpiresAt
-  ↓
-Commit transaction
-  ↓
-Emit Socket.io event
-```
-
-## Timeout
-
-Each temporary hold lasts:
-
-```text
-5 minutes
-```
-
-After expiration:
-
-```text
-held → available
-```
-
-The release operation should be handled server-side.
-
----
-
-# 🔒 Concurrency and Booking Safety
-
-To prevent double booking:
-
-1. Never trust seat status from the frontend.
-2. Validate seat availability on the backend.
-3. Use MongoDB transactions for atomic booking operations.
-4. Use conditional updates when locking seats.
-5. Store a hold expiration timestamp.
-6. Verify the user who owns the hold before confirming payment.
-7. Verify Razorpay payment on the backend.
-8. Mark seats as booked only after successful payment verification.
-9. Release expired or failed holds.
-10. Use Socket.io only for synchronization; the database remains the source of truth.
-
-### Important Principle
-
-```text
-Frontend
-   ↓
-Display State
-
-Backend
-   ↓
-Business Rules
-
-MongoDB
-   ↓
-Source of Truth
-```
-
----
-
-# 💰 Ticket Pricing
-
-FlimFlex supports different ticket types.
-
-Example:
-
-```text
-Regular  → ₹150
-Premium  → ₹250
-Child    → ₹100
-```
-
-The actual prices can be configured per showtime.
-
-Example calculation:
-
-```text
-2 Regular × ₹150 = ₹300
-1 Premium × ₹250 = ₹250
-1 Child × ₹100   = ₹100
-
-Total = ₹650
-```
-
-Currency formatting:
-
-```javascript
-const formatCurrency = (value) => {
-  return value.toLocaleString("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0
-  });
-};
-```
-
----
-
-# 💳 Razorpay Payment Flow
-
-```text
-User
- ↓
-Checkout
- ↓
-Backend creates Razorpay Order
- ↓
-Razorpay Checkout
- ↓
-Payment
- ↓
-Razorpay returns payment details
- ↓
-Backend verifies payment signature
- ↓
-Confirm Booking
- ↓
-Mark Seats as Booked
- ↓
-Send Confirmation
-```
-
-### Important
-
-The frontend should never be treated as the final authority for payment success.
-
-Payment verification must be performed by the backend.
-
----
-
-# 📧 Email Notifications
-
-Nodemailer is used for email notifications.
-
-Notifications can include:
-
-- Booking confirmation
-- Booking ID
-- Movie name
-- Theater
-- Showtime
-- Selected seats
-- Ticket types
-- Total amount
-- Payment status
-
-Example:
-
-```text
-Subject: FlimFlex Booking Confirmation
-
-Booking ID: FLM123456
-
-Movie: Example Movie
-Theater: FlimFlex Cinemas
-Date: 01 October 2026
-Time: 07:30 PM
-Seats: A5, A6
-
-Total Amount: ₹500
-
-Thank you for booking with FlimFlex!
-```
-
----
-
-# 📱 SMS Notifications
-
-Twilio can be used to send:
-
-- Booking confirmation
-- Payment confirmation
-- Booking cancellation
-- Important booking updates
-
----
-
-# 📊 Admin Analytics
-
-The admin dashboard can display:
-
-- Total bookings
-- Total revenue
-- Total users
-- Total movies
-- Total theaters
-- Popular movies
-- Most-booked shows
-- Daily bookings
-- Monthly revenue
-- Booking status distribution
-
-Chart.js can be used for:
-
-```text
-Line Chart
-Bar Chart
-Pie / Doughnut Chart
-```
-
----
-
-# 📄 Frontend Pages
-
-## Public Pages
-
-```text
-/
-├── Home
-├── Movies
-├── Movie Details
-├── Login
-├── Register
-├── Forgot Password
-└── Reset Password
-```
-
-## User Pages
-
-```text
-/profile
-/bookings
-/showtimes
-/seats
-/checkout
-/booking-confirmation
-```
-
-## Admin Pages
-
-```text
-/admin
-/admin/movies
-/admin/theaters
-/admin/screens
-/admin/showtimes
-/admin/bookings
-/admin/analytics
-```
-
----
-
-# 🎨 UI Design
-
-The FlimFlex interface is inspired by the general workflow of modern movie-booking platforms.
-
-The implementation uses:
-
-- React
-- Material UI
-- CSS
-- Responsive layouts
-- Interactive seat maps
-- Movie cards
-- Showtime cards
-- Booking summary components
-- Admin dashboard components
-
-The project does not depend on Tailwind CSS.
-
----
-
-# 🖥️ Installation
-
-## Prerequisites
-
-Install the following:
-
-- Node.js
-- npm
-- MongoDB
-- Git
-- VS Code
-
-Optional:
-
-- MongoDB Compass
-- Postman
-
----
-
-# 📥 Clone Repository
+### 1. Install
 
 ```bash
-git clone https://github.com/your-username/FlimFlex.git
-
-cd FlimFlex
+git clone https://github.com/nandanbhatkal03/flimflex.git
+cd flimflex
+cd backend && npm install
+cd ../frontend && npm install
 ```
 
----
+### 2. Create the free accounts
 
-# 📦 Install Backend
+| What | Where | Cost |
+|---|---|---|
+| MongoDB database | [MongoDB Atlas](https://www.mongodb.com/cloud/atlas/register): create a free **M0** cluster | Free, no card |
+| Payments (test mode) | [Stripe](https://dashboard.stripe.com/register): sign up, stay in **Test mode** | Free, no card |
+| Stripe CLI (local webhooks) | [GitHub releases](https://github.com/stripe/stripe-cli/releases/latest): download `stripe_<version>_windows_x86_64.zip` (or the build for your OS) and unzip `stripe.exe` | Free |
+| Email (optional) | Nothing to sign up for: [Ethereal](https://ethereal.email) test inboxes are created automatically. For real delivery, use a Gmail account with an App Password. | Free |
+
+### 3. Configure the backend
 
 ```bash
 cd backend
-
-npm install
+cp .env.example .env      # on Windows: copy .env.example .env
 ```
 
----
+Fill in `backend/.env` (each variable is described [below](#environment-variables)). At minimum, set:
+- `MONGODB_URI`
+- `JWT_SECRET`
+- `ADMIN_EMAIL` and `ADMIN_PASSWORD`
+- `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`
 
-# 📦 Install Frontend
-
-Open another terminal:
-
-```bash
-cd frontend
-
-npm install
-```
-
----
-
-# 🔑 Environment Variables
-
-## Backend
-
-Create:
-
-```text
-backend/.env
-```
-
-Example:
-
-```env
-PORT=5000
-
-MONGO_URI=your_mongodb_connection_string
-
-JWT_SECRET=your_jwt_secret
-
-RAZORPAY_KEY_ID=your_razorpay_key_id
-RAZORPAY_KEY_SECRET=your_razorpay_key_secret
-
-EMAIL_HOST=smtp.example.com
-EMAIL_PORT=587
-EMAIL_USER=your_email
-EMAIL_PASSWORD=your_email_password
-
-TWILIO_ACCOUNT_SID=your_twilio_account_sid
-TWILIO_AUTH_TOKEN=your_twilio_auth_token
-TWILIO_PHONE_NUMBER=your_twilio_phone_number
-
-CLIENT_URL=http://localhost:5173
-```
-
----
-
-## Frontend
-
-Create:
-
-```text
-frontend/.env
-```
-
-Example:
-
-```env
-VITE_API_URL=http://localhost:5000/api
-VITE_SOCKET_URL=http://localhost:5000
-VITE_RAZORPAY_KEY_ID=your_razorpay_key_id
-```
-
-### Security
-
-Never commit `.env` files.
-
-Add the following to `.gitignore`:
-
-```text
-.env
-.env.local
-node_modules/
-dist/
-```
-
----
-
-# ▶️ Run the Application
-
-## Start Backend
+### 4. Seed the database
 
 ```bash
 cd backend
+npm run seed              # adds 12 movies, 2 theaters, 7 days of showtimes, 6 promos and the admin
+```
 
+`npm run seed` is safe to run again: it only adds what's missing. If a user with `ADMIN_EMAIL` already exists, it's promoted to admin. `npm run seed -- --reset` first deletes all movies, theaters, showtimes, **bookings** and promos (users are kept).
+
+Showtimes are created for the 7 days starting today. Re-run the seed later to add upcoming days.
+
+### 5. Run it (three terminals)
+
+```bash
+# Terminal 1: API on http://localhost:5000
+cd backend
+npm run dev
+
+# Terminal 2: Stripe webhooks → API (see "Stripe: local testing")
+stripe listen --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,refund.created,refund.updated,refund.failed --forward-to localhost:5000/api/payments/stripe/webhook
+
+# Terminal 3: React app on http://localhost:8080
+cd frontend
 npm run dev
 ```
 
-Backend:
+Open http://localhost:8080 and register. To use the admin dashboard, open http://localhost:8080/admin and log in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
-```text
-http://localhost:5000
-```
+Check http://localhost:5000/api/health. It should say `"db": "connected"` and `"stripe": "configured (test mode)"`. If a setting is missing, the server prints a warning at startup that names it.
+
+### 6. Make a test payment
+
+On Stripe's page, use the test card **4242 4242 4242 4242** with any future expiry date, any CVC and any name. For a card that asks for 3-D Secure, use `4000 0027 6000 3184`. Stripe's [testing docs](https://docs.stripe.com/testing) list more test cards.
+
+After paying, you land on a "Confirming your payment" page, which moves to the confirmation within a few seconds, once the webhook arrives. If it stays there, Terminal 2 (`stripe listen`) isn't running or `STRIPE_WEBHOOK_SECRET` doesn't match.
 
 ---
 
-## Start Frontend
+## Environment variables
 
-Open another terminal:
+All of these go in `backend/.env`. The file is git-ignored; `backend/.env.example` lists them all. Never commit real keys.
+
+| Variable | Required | What it is and where to get it (free) |
+|---|---|---|
+| `MONGODB_URI` | Yes | Atlas connection string. In Atlas: **Database → Connect → Drivers**, copy the `mongodb+srv://...` string and put your database user's password in it. Add a database name before the `?`, e.g. `...mongodb.net/flimflex?retryWrites=true&w=majority`. Under **Network Access**, allow your IP (or `0.0.0.0/0` for development). |
+| `JWT_SECRET` | Yes | At least 32 random characters, used to sign login tokens. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. Changing it logs everyone out. |
+| `JWT_EXPIRES_IN` | No | Token lifetime. Default `7d`. |
+| `ADMIN_EMAIL` | For seeding | Email of the admin account `npm run seed` creates or promotes. Users can never register as admins themselves. |
+| `ADMIN_PASSWORD` | For seeding | At least 8 characters. Used only when the admin is first created. |
+| `ADMIN_NAME` | No | Display name for the admin. Default `FlimFlex Admin`. |
+| `STRIPE_SECRET_KEY` | For payments | Stripe dashboard in **Test mode** → **Developers → API keys** → **Secret key** (starts with `sk_test_`). Without it, checkout returns 503 and says why. |
+| `STRIPE_WEBHOOK_SECRET` | For payments | Signing secret for the webhook (starts with `whsec_`). Locally it's printed by `stripe listen` (see below). For a deployed server, create an endpoint under **Developers → Webhooks** pointing to `https://<your-api>/api/payments/stripe/webhook` and copy its signing secret. Without it, payments are disabled, because nothing could confirm them. |
+| `STRIPE_PUBLISHABLE_KEY` | No | Not used: the app redirects to Stripe's hosted page, so the browser needs no Stripe key. If present, it's only checked to make sure it isn't a live key. |
+| `PORT` | No | API port. Default `5000`. |
+| `NODE_ENV` | No | `development` (default) or `production`. |
+| `FRONTEND_URL` | No | Where the React app runs. Default `http://localhost:8080`. Used for CORS and for Stripe's return links. Separate several origins with commas; the first one is used for return links. |
+| `EMAIL_PROVIDER` | No | `ethereal` (default): free fake inbox. Nothing is delivered, and the server log prints a preview link for each email. `gmail`: real delivery via Gmail (see below). `smtp`: any SMTP server. `none`: no email (password-reset links are printed to the server log). |
+| `EMAIL_USER` / `EMAIL_PASSWORD` | For gmail/smtp | For Gmail: your address and a 16-character **App Password**. Turn on 2-Step Verification, then visit [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). Your normal password won't work. |
+| `EMAIL_HOST` / `EMAIL_PORT` | For smtp | SMTP server and port (default 587). |
+| `EMAIL_FROM` | No | Sender shown on emails. Default `FlimFlex <no-reply@flimflex.local>`. |
+| `RATE_LIMIT` | No | `false` turns off API rate limiting (on by default; always off in tests). |
+| `SWEEP_INTERVAL_MS` | No | How often expired holds are cleaned up and their Stripe sessions closed. Default `30000`. |
+
+The frontend reads one optional variable, `VITE_API_URL`, from `frontend/.env`. It defaults to `http://localhost:5000/api`.
+
+---
+
+## Stripe: local testing
+
+Stripe can't reach `localhost`, so the Stripe CLI forwards test-mode events to your machine.
+
+1. Get the CLI from the [releases page](https://github.com/stripe/stripe-cli/releases/latest). On Windows, unzip `stripe.exe` somewhere on your PATH, or run it from its folder as `.\stripe.exe`.
+2. Log in once with `stripe login` (it opens the browser). Alternatively, set the environment variable `STRIPE_API_KEY` to your `sk_test_...` key for the session.
+3. Start forwarding. Recent CLI versions require the `--events` list:
+   ```bash
+   stripe listen --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,refund.created,refund.updated,refund.failed --forward-to localhost:5000/api/payments/stripe/webhook
+   ```
+4. It prints `Ready! Your webhook signing secret is whsec_...`. Copy that into `STRIPE_WEBHOOK_SECRET` and restart the backend. The secret stays the same across `stripe listen` runs on the same machine and account. To print it without forwarding, run `stripe listen --print-secret`.
+
+Each forwarded event and our response (`200`, or `400` for a bad signature) appears in the CLI window. The backend logs one line per event with its outcome, e.g. `checkout.session.completed evt_... : confirmed`.
+
+If you use the same Stripe account for other projects, `stripe listen` forwards their events too. FlimFlex ignores sessions it didn't create (no FlimFlex booking id) and never refunds them.
+
+---
+
+## Running the tests
 
 ```bash
-cd frontend
-
-npm run dev
+cd backend
+npm test
 ```
 
-Frontend:
+The tests start a throwaway MongoDB in memory (`mongodb-memory-server` downloads a MongoDB binary on first run, which takes a minute) and use an in-memory fake of the Stripe API. Webhook signatures are created and checked with the real Stripe library. No keys or network access are needed.
+
+The tests cover:
+- two users racing for the same seat, and 20 concurrent lockers;
+- expired holds and the sweeper;
+- the Stripe flow end to end:
+  - the session amount comes from the server, in INR, cards only, with a 31-minute session and a 5-minute hold;
+  - bad, missing or tampered signatures are rejected;
+  - duplicate and concurrent events are processed once;
+  - amount mismatches are refunded;
+  - live-mode and foreign events are ignored;
+  - the hold ending closes the Stripe session (with a retry when Stripe is unreachable);
+  - a payment that arrives after the seats were taken is refunded;
+- cancel-pending, the 2-hour cancellation rule, and refund-failure updates;
+- promo codes;
+- non-admins calling admin routes (401/403);
+- admin catalog rules and dashboard revenue.
+
+Frontend checks: `cd frontend && npx tsc --noEmit -p tsconfig.app.json && npm run build`.
+
+---
+
+## API reference
+
+Base URL `http://localhost:5000/api`. Authenticated routes need `Authorization: Bearer <token>`.
+
+| Area | Endpoints |
+|---|---|
+| Health | `GET /health` |
+| Users | `POST /users` (register) · `POST /users/login` · `POST /users/admin/login` · `GET/PUT /users/profile` · `PUT /users/profile/password` |
+| Password reset | `POST /password/forgot` · `GET /password/validate/:token` · `POST /password/reset` |
+| Movies | `GET /movies` · `GET /movies/genres` · `GET /movies/:id` · admin: `POST /movies`, `PUT/DELETE /movies/:id` |
+| Theaters | `GET /theaters` · `GET /theaters/:id` · `GET /theaters/:id/showtimes` · admin: `POST`, `PUT/DELETE /theaters/:id` |
+| Showtimes | `GET /showtimes` (`?movieId`, `theaterId`, `date`, `grouped`, `all`) · `GET /showtimes/available-dates` · `GET /showtimes/date-range` · `GET /showtimes/:id` · admin: `POST`, `PUT/DELETE /showtimes/:id` |
+| Seats | `GET /showtimes/:id/seats` · `POST /showtimes/:id/lock-seats` · `POST /showtimes/:id/release-seats` · `POST /showtimes/:id/reserve-seats` |
+| Bookings | `GET /bookings` (my paid bookings) · `POST /bookings/quote` · `POST /bookings/pending` · `GET /bookings/:id` · `PUT /bookings/:id/cancel-pending` · `PUT /bookings/:id/cancel` · `GET /bookings/confirmation/:code` |
+| Payments | `POST /payments/checkout-session` (`{ bookingId }` → `{ url, sessionId, holdExpiresAt }`) · `POST /payments/stripe/webhook` (Stripe only; signed, raw body) |
+| Home | `GET /home` · `/home/featured` · `/home/now-playing` · `/home/genres` · `/home/promos` |
+| Admin dashboard | `GET /admin/dashboard/` + `stats`, `revenue`, `genres`, `theater-occupancy`, `top-movies`, `monthly-revenue`, `demographics`, `weekly-trends`, `daily-ticket-sales`, `movie-revenue`, `showtime-revenue`, `historical-revenue` |
+| Settings (admin) | `GET /settings` · `PUT /settings/general` · `/features` · `/notifications` · `/payment` · `POST /settings/reset` |
+
+Errors are JSON: `{ "message": "...", ... }`. Status codes:
+- `400`: invalid input;
+- `401`: not logged in;
+- `403`: not allowed;
+- `404`: not found, or not yours;
+- `409`: conflict, e.g. a seat is taken (the body lists `unavailableSeats`);
+- `503`: payments not configured.
+
+**Socket.IO** (same origin as the API): the client emits `join_showtime` / `leave_showtime` with a showtime id. The server emits `seat_locked`, `seat_unlocked` and `seat_booked` with `{ showtimeId, seats }`.
+
+---
+
+## Project structure
 
 ```text
-http://localhost:5173
+backend/
+  server.js               starts the API, Socket.IO and the sweeper
+  scripts/seed.js         sample data + admin from .env
+  seedData.js             the sample movies, theaters and schedule
+  src/
+    app.js                Express app (webhook route gets the raw body)
+    config/               env loading and validation, MongoDB connection
+    models/               User, Movie, Theater, Showtime (embedded seat map), Booking, Promo, Settings, WebhookEvent
+    services/             seatService (atomic locks), bookingService (checkout, webhook, refunds),
+                          paymentService (Stripe), pricingService, emailService, analyticsService, socketService
+    controllers/ routes/ validators/ middleware/
+  test/                   node:test + supertest + mongodb-memory-server
+frontend/
+  src/pages/              Index, movies (MovieDetails, SeatSelection, Checkout, BookingReturn, Confirmation),
+                          theaters, showtimes, offers, profile, auth, admin/*
+  src/components/         booking (SeatGrid, ShowtimeSelector), admin forms, layout, shadcn/ui
+  src/utils/              api.ts (all API calls), socket.ts, pricing.ts
 ```
 
 ---
 
-# 🧪 Testing
+## Known limitations
 
-Recommended tools:
-
-- Postman
-- MongoDB Compass
-- Browser DevTools
-
-## Test Cases
-
-### Authentication
-
-```text
-✓ Register with valid details
-✓ Register with existing email
-✓ Login with valid credentials
-✓ Login with invalid credentials
-✓ Forgot password
-✓ Reset password
-✓ Protected route access
-✓ Admin authorization
-```
-
-### Movies
-
-```text
-✓ Browse movies
-✓ Search movies
-✓ Filter movies
-✓ View movie details
-✓ Admin creates movie
-✓ Admin updates movie
-✓ Admin deletes movie
-```
-
-### Booking
-
-```text
-✓ Select theater
-✓ Select date
-✓ Select showtime
-✓ Select seats
-✓ Lock seats
-✓ Prevent duplicate seat booking
-✓ Seat timeout
-✓ Release expired seats
-✓ Calculate total price
-✓ Successful payment
-✓ Failed payment
-✓ Booking confirmation
-```
-
-### Real-Time
-
-```text
-✓ Multiple users connect
-✓ User joins showtime room
-✓ User locks seat
-✓ Other users receive update
-✓ User releases seat
-✓ Other users receive update
-✓ Expired seat becomes available
-```
-
----
-
-# 🚀 Deployment
-
-## Frontend – Vercel
-
-Build the frontend:
-
-```bash
-cd frontend
-
-npm run build
-```
-
-Deploy the `frontend` project through Vercel.
-
-Configure:
-
-```env
-VITE_API_URL=https://your-backend-domain/api
-VITE_SOCKET_URL=https://your-backend-domain
-VITE_RAZORPAY_KEY_ID=your_razorpay_key_id
-```
-
----
-
-## Backend – Heroku
-
-Install Heroku CLI and login:
-
-```bash
-heroku login
-```
-
-Create application:
-
-```bash
-heroku create flimflex-backend
-```
-
-Configure environment variables:
-
-```bash
-heroku config:set MONGO_URI="your_mongodb_uri"
-heroku config:set JWT_SECRET="your_jwt_secret"
-heroku config:set RAZORPAY_KEY_ID="your_key"
-heroku config:set RAZORPAY_KEY_SECRET="your_secret"
-```
-
-Deploy:
-
-```bash
-git push heroku main
-```
-
-> Make sure the backend binds to the hosting provider's assigned `PORT`.
-
----
-
-# 🌐 Production Architecture
-
-```text
-                         Internet Users
-                               │
-                               ▼
-                    ┌─────────────────────┐
-                    │       Vercel        │
-                    │   React Frontend    │
-                    └──────────┬──────────┘
-                               │
-                         HTTPS / REST
-                               │
-                               ▼
-                    ┌─────────────────────┐
-                    │       Backend       │
-                    │ Express + Node.js   │
-                    │     + Socket.io     │
-                    └──────────┬──────────┘
-                               │
-              ┌────────────────┼────────────────┐
-              │                │                │
-              ▼                ▼                ▼
-          MongoDB          Razorpay         Services
-                                             │
-                                      ┌──────┴──────┐
-                                      ▼             ▼
-                                  Nodemailer      Twilio
-```
-
----
-
-# 🔒 Security Best Practices
-
-- Hash passwords using bcrypt.
-- Use strong JWT secrets.
-- Keep secrets in environment variables.
-- Validate all incoming requests.
-- Sanitize user input.
-- Protect admin routes with role-based authorization.
-- Use HTTPS in production.
-- Never expose Razorpay secret keys to the frontend.
-- Verify Razorpay signatures on the backend.
-- Never trust client-side seat availability.
-- Use MongoDB transactions for critical booking operations.
-- Validate seat ownership before completing a booking.
-- Prevent duplicate booking requests.
-- Configure CORS for trusted frontend origins.
-- Add rate limiting to authentication endpoints.
-- Do not expose sensitive error details in production.
-
----
-
-# 🔮 Future Enhancements
-
-Possible future improvements include:
-
-- 🤖 AI-powered movie recommendations
-- ⭐ Movie ratings and reviews
-- ❤️ Watchlist / Favorites
-- 🎁 Coupon and promotional code system
-- 🎟️ QR-code digital tickets
-- 📍 Location-based theater discovery
-- 🔔 Push notifications
-- 🌐 Multi-language support
-- 💳 Additional payment methods
-- 📊 Advanced analytics
-- ☁️ Cloud image storage
-- ⚡ Redis-based distributed seat locking
-- 📦 Microservices architecture
-- 🔍 Advanced movie recommendation engine
-- 📱 Progressive Web App support
-
----
-
-# 🧠 Key Engineering Concepts Demonstrated
-
-This project demonstrates practical implementation of:
-
-- Full-stack web development
-- RESTful API design
-- JWT authentication
-- Role-based authorization
-- MongoDB schema design
-- Mongoose
-- Database transactions
-- Concurrency handling
-- Real-time communication
-- WebSocket-based synchronization
-- Temporary resource locking
-- Payment gateway integration
-- Email and SMS services
-- API security
-- Admin dashboard development
-- Data visualization
-- Responsive UI development
-- Deployment and environment configuration
-
----
-
-# 📈 Project Highlights
-
-```text
-Frontend       → React + Vite
-Backend        → Node.js + Express
-Database       → MongoDB
-Authentication → JWT
-Real-Time      → Socket.io
-Payment        → Razorpay
-Email          → Nodemailer
-SMS            → Twilio
-Analytics      → Chart.js
-UI             → Material UI + CSS
-```
-
----
-
-# 👨‍💻 Author
-
-## Nandan N. Bhatkal
-
-**M.Tech – Computer Science and Engineering**
-
-FlimFlex was developed as a full-stack project to demonstrate real-time web application development, concurrency handling, payment integration, and scalable backend architecture.
-
----
-
-# 📄 License
-
-This project is developed for **educational, academic, and portfolio purposes**.
-
-If you use or extend this project, please provide appropriate attribution.
-
----
-
-# ⭐ Acknowledgements
-
-- React
-- Vite
-- Node.js
-- Express.js
-- MongoDB
-- Mongoose
-- Socket.io
-- Razorpay
-- Nodemailer
-- Twilio
-- Material UI
-- Chart.js
-
----
-
-## 🎬 FlimFlex
-
-> **Discover. Select. Book. Enjoy.**
+- **Stripe in India:** new Indian businesses are invite-only on Stripe. Accounts registered elsewhere can take INR in test mode, which is what this project uses.
+- **Webhook required:** if `stripe listen` (or a deployed webhook) isn't running, paid bookings stay pending. `stripe listen` only forwards events while it's running. To replay a missed one, run `stripe events resend <evt_id>` while it's running. A deployed endpoint gets automatic retries: up to 3 days in live mode, a few times over a few hours in test mode. When a late event arrives, the booking is confirmed if its seats are still free, and refunded otherwise.
+- **Prices are fixed per showtime.** There are no ticket types or seat categories.
+- **Guest checkout:** the backend supports it, but it's off by default and the UI requires login.
+- **Loyalty points** aren't credited.
+- **Emails** go to an Ethereal test inbox unless you configure Gmail or SMTP.
+- **Showtime times are India Standard Time.**

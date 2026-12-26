@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
+import { zodResolver } from "@/lib/zodResolver";
 import { toast } from "sonner";
 import { Calendar, Clock } from "lucide-react";
 import { format } from "date-fns";
@@ -51,11 +51,11 @@ const showtimeSchema = z.object({
   theaterId: z.string().min(1, "Theater is required"),
   screen: z.string().min(1, "Screen number is required"),
   date: z.date({
-    required_error: "Date is required",
+    error: "Date is required",
   }),
   time: z.string().min(1, "Time is required"),
-  seatsAvailable: z.string().min(1, "Available seats is required"),
-  seatsTotal: z.string().min(1, "Total seats is required"),
+  price: z.string().regex(/^\d+(\.\d{1,2})?$/, "Enter a price in rupees, e.g. 250"),
+  seatsTotal: z.string().regex(/^[1-9]\d*$/, "Enter the number of seats"),
   status: z.enum(["scheduled", "ongoing", "completed", "cancelled"]),
 });
 
@@ -110,7 +110,7 @@ const ShowtimeForm: React.FC<ShowtimeFormProps> = ({
       screen: "",
       date: new Date(),
       time: "",
-      seatsAvailable: "",
+      price: "",
       seatsTotal: "",
       status: "scheduled",
       ...defaultValues,
@@ -125,15 +125,8 @@ const ShowtimeForm: React.FC<ShowtimeFormProps> = ({
     form.setValue("screen", "");
   };
 
-  const handleSubmit = async (data: ShowtimeFormData) => {
-    try {
-      await onSubmit(data);
-      toast.success("Showtime saved successfully!");
-    } catch (error) {
-      console.error("Error saving showtime:", error);
-      toast.error("Failed to save showtime");
-    }
-  };
+  // The parent shows success or the server's error message.
+  const handleSubmit = (data: ShowtimeFormData) => onSubmit(data);
 
   return (
     <Form {...form}>
@@ -315,6 +308,7 @@ const ShowtimeForm: React.FC<ShowtimeFormProps> = ({
                 <FormControl>
                   <Input type="number" min="1" {...field} />
                 </FormControl>
+                <p className="text-xs text-muted-foreground">Available seats are counted from bookings automatically.</p>
                 <FormMessage />
               </FormItem>
             )}
@@ -322,12 +316,12 @@ const ShowtimeForm: React.FC<ShowtimeFormProps> = ({
 
           <FormField
             control={form.control}
-            name="seatsAvailable"
+            name="price"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Available Seats</FormLabel>
+                <FormLabel>Ticket Price (₹)</FormLabel>
                 <FormControl>
-                  <Input type="number" min="0" {...field} />
+                  <Input type="number" min="0" step="1" placeholder="e.g. 250" {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>

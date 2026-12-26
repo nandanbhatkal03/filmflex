@@ -1,46 +1,7 @@
-export interface Movie {
-  id: string;
-  title: string;
-  posterUrl: string;
-  backdropUrl: string;
-  duration: string;
-  genre: string[];
-  releaseDate: Date;
-  status: "active" | "upcoming" | "archived";
-  description: string;
-  price: string;
-  director: string;
-  cast: string[];
-  rating: number;
-  trailer: string;
-}
+// Seed data (converted from the original TypeScript file; values unchanged).
+// Showtime dates are shifted to upcoming days by scripts/seed.js.
 
-export interface Theater {
-  id: string;
-  name: string;
-  location: string;
-  screens: string;
-  capacity: string;
-  status: "active" | "maintenance" | "closed";
-  description: string;
-  amenities: string[];
-  established: string;
-  seatingTypes: string[];
-  imageUrl: string;
-}
-
-export interface Showtime {
-  id: string;
-  movieId: string;
-  theaterId: string;
-  date: string;
-  time: string;
-  price: string;
-  screen: string;
-  availableSeats: number;
-}
-
-export const seedMovies: Movie[] = [
+const seedMovies = [
   {
     id: "1",
     title: "Interstellar",
@@ -235,7 +196,7 @@ export const seedMovies: Movie[] = [
   }
 ];
 
-export const seedTheaters: Theater[] = [
+const seedTheaters = [
   {
     id: "1",
     name: "Miraj Cinemas: Geetanjali Theaters",
@@ -264,7 +225,7 @@ export const seedTheaters: Theater[] = [
   }
 ];
 
-export const seedShowtimes: Showtime[] = [
+const seedShowtimes = [
   // Interstellar showtimes
   { id: "st1", movieId: "1", theaterId: "1", date: "2024-01-20", time: "10:00 AM", price: "₹350", screen: "Screen 1", availableSeats: 150 },
   { id: "st2", movieId: "1", theaterId: "1", date: "2024-01-20", time: "2:30 PM", price: "₹350", screen: "Screen 1", availableSeats: 150 },
@@ -316,3 +277,5 @@ export const seedShowtimes: Showtime[] = [
   { id: "st26", movieId: "12", theaterId: "1", date: "2024-01-20", time: "11:15 PM", price: "₹350", screen: "Screen 5", availableSeats: 160 },
   { id: "st27", movieId: "12", theaterId: "2", date: "2024-01-20", time: "9:30 AM", price: "₹320", screen: "Screen 3", availableSeats: 180 }
 ];
+
+module.exports = { seedMovies, seedTheaters, seedShowtimes };
