@@ -22,7 +22,8 @@ declare module 'axios' {
 // Create axios instance with base URL
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 /** Origin of the backend (for Socket.IO), e.g. http://localhost:5000 */
-export const API_ORIGIN = new URL(API_URL).origin;
+// VITE_API_URL may be relative ("/api" behind the Docker nginx proxy): resolve it against the page.
+export const API_ORIGIN = new URL(API_URL, window.location.href).origin;
 
 /*
  * Sessions live in HttpOnly cookies the API sets (ff_user for customers, ff_admin for

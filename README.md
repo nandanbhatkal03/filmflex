@@ -14,9 +14,12 @@ Everything here runs on free tiers. Nothing needs a credit card.
 4. [Environment variables](#environment-variables)
 5. [Stripe: local testing](#stripe-local-testing)
 6. [Running the tests](#running-the-tests)
-7. [API reference](#api-reference)
-8. [Project structure](#project-structure)
-9. [Known limitations](#known-limitations)
+7. [Docker](#docker)
+8. [Continuous integration](#continuous-integration)
+9. [API reference](#api-reference)
+10. [Scaling beyond one server](#scaling-beyond-one-server)
+11. [Project structure](#project-structure)
+12. [Known limitations](#known-limitations)
 
 ---
 
@@ -115,9 +118,11 @@ You need **Node.js 20 or newer** (built and tested with Node 24) and **git**. Ev
 ```bash
 git clone https://github.com/nandanbhatkal03/flimflex.git
 cd flimflex
-cd backend && npm install
-cd ../frontend && npm install
+npm install            # root helper scripts (concurrently)
+npm run install-deps   # backend/ and frontend/
 ```
+
+From the root, `npm run dev` starts the API and the web app together, `npm run check` runs lint, type checks, all unit and API tests and the production build. The steps below run each part separately.
 
 ### 2. Create the free accounts
 
@@ -215,7 +220,7 @@ All of these go in `backend/.env`. The file is git-ignored; `backend/.env.exampl
 | `TMDB_REGION` | No | Country whose now-playing and upcoming lists are imported (ISO code). Default `IN`. |
 | `TMDB_SYNC_HOURS` | No | How often the server re-imports from TMDB. Default `24`. `0` = only when an admin clicks **Import from TMDB**. Restarts don't re-import if the last import is more recent than this. |
 
-The frontend reads one optional variable, `VITE_API_URL`, from `frontend/.env`. It defaults to `http://localhost:5000/api`.
+The frontend reads one optional variable, `VITE_API_URL`, from `frontend/.env`. It defaults to `http://localhost:5000/api`. The Docker image builds with `/api` (same origin, through nginx).
 
 ---
 
@@ -305,6 +310,37 @@ npm run a11y
 
 ---
 
+## Docker
+
+Free images only (`node:24-slim`, `nginxinc/nginx-unprivileged`, `mongo:7`). `docker-compose.yml` runs three containers:
+- **mongo**: MongoDB with a named volume (`mongo-data`), so data survives restarts.
+- **api**: the backend in production mode, as the non-root `node` user, with production dependencies only. It is not published on the host.
+- **web**: nginx serving the built frontend on http://localhost:8080. It proxies `/api` and `/socket.io` to the API, so the browser sees one origin (session cookies stay `SameSite=Lax`, no CORS). It sends a Content-Security-Policy and the other security headers, caches hashed assets for a year and serves `index.html` for client-side routes.
+
+```bash
+cp backend/.env.example backend/.env     # set JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, Stripe test keys
+docker compose up -d --build --wait
+docker compose run --rm api npm run seed
+```
+
+Compose replaces `MONGODB_URI`, `NODE_ENV` and `FRONTEND_URL` from `backend/.env`; everything else comes from that file. Production mode requires secure cookies, which browsers accept on `http://localhost`; anywhere else, put HTTPS in front of the web container. For payments, run `stripe listen --forward-to localhost:8080/api/payments/stripe/webhook`.
+
+Each container has a health check (the API's is `/api/health/live`), and `--wait` returns once all of them are healthy. Logs are JSON lines: `docker compose logs -f api`.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on GitHub Actions on every push to `main` or `audit-fixes` and on pull requests. It is free for public repositories and needs no secrets.
+
+| Job | What it runs |
+|---|---|
+| Backend | lint, all API tests (includes contracts and the generated-types check) |
+| Frontend | lint, `tsc` strict type check, Vitest unit tests, production build |
+| Docker | builds both images, starts the stack with Compose, seeds it, smoke-tests through nginx (SPA fallback, health probes, security headers, request ids, pagination headers, a Socket.IO handshake), then runs the Playwright accessibility scan of 22 pages against it |
+
+The Docker job makes throwaway values (JWT secret, admin password) for its one run. Stripe is left unconfigured there, so the booking flow test with real Stripe Checkout runs only locally (see [Running the tests](#running-the-tests)). On failure, the job uploads the Playwright report and prints the container logs.
+
+---
+
 ## API reference
 
 Base URL `http://localhost:5000/api`.
@@ -380,6 +416,24 @@ Errors are JSON: `{ "message": "...", ... }`. Status codes:
 
 ---
 
+## Scaling beyond one server
+
+FilmFlex is built and deployed as **one API instance**. For this app that is enough: one Node process handles the traffic of a cinema chain's booking site, and MongoDB does the heavy lifting. The audit item "stateless backend, Redis, CDN" is **not applicable** to the single-instance setup. Here is what is already stateless and what would change with more instances.
+
+Already safe with several instances:
+- **Sessions** are signed cookies (JWT). No session is stored in server memory, so any instance can serve any request.
+- **Seat locks, bookings and webhook processing** live in MongoDB, as single atomic updates and a leased event log. Two instances can never sell the same seat or confirm a payment twice.
+- **Uploads**: there are none. Images are URLs.
+
+What would need Redis (or similar) with more than one instance:
+- **Socket.IO**: each instance only reaches the browsers connected to it. The free, MIT-licensed `@socket.io/redis-adapter` with a Redis server (self-hosted, free) shares events across instances. Sticky sessions are needed for the polling transport.
+- **Rate limiting** counts requests per instance in memory. `rate-limit-redis` shares the counters.
+- **Background jobs** run in every instance. The expiry sweeper and the show-status update are conditional updates, safe to repeat. The rolling schedule and the TMDB import are not: two instances filling the same day at once could create duplicate shows (there is no unique index on a screen's time slot). Run these jobs in one instance only, e.g. behind an env flag, or take a lock in MongoDB first.
+
+CDN: the built frontend is static files with hashed names, already served with `Cache-Control: immutable` by nginx, so any CDN can cache it as is. Movie images come from TMDB, Wikimedia and similar hosts, which have their own CDNs. Free options include Cloudflare's free plan and GitHub Pages or Netlify's free tier for the static frontend.
+
+---
+
 ## Project structure
 
 ```text
@@ -407,6 +461,9 @@ frontend/
   src/hooks/              queries.ts (TanStack Query hooks for every read), query-keys.ts
   src/components/LiveQuerySync.tsx   invalidates cached queries when the server reports a change
   src/lib/                query-client.ts, booking-session.ts (seat hold and checkout handoff between pages)
+docker-compose.yml        MongoDB + API + nginx web app (see Docker)
+backend/Dockerfile, frontend/Dockerfile, frontend/nginx.conf
+.github/workflows/ci.yml  GitHub Actions: lint, tests, build, Docker smoke test, accessibility scan
 e2e/tests/                Playwright: booking-flow.spec.ts (browser + Stripe test), a11y.spec.ts (axe-core and mobile scan)
 ```
 

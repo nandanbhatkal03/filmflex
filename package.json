@@ -1,20 +1,18 @@
 {
   "name": "flimflex",
   "version": "1.0.0",
-  "description": "FilmFlex Movie Ticket Booking Application",
-  "main": "index.js",
+  "private": true,
+  "description": "FilmFlex movie ticket booking: helper scripts for the backend/ and frontend/ packages",
   "scripts": {
-    "start": "node backend/index.js",
-    "server": "nodemon backend/index.js",
-    "client": "cd frontend && npm run dev",
-    "dev": "concurrently \"npm run server\" \"npm run client\"",
-    "install-deps": "npm install && cd backend && npm install && cd ../frontend && npm install"
-  },
-  "dependencies": {
-    "bcryptjs": "^3.0.2"
+    "install-deps": "npm ci --prefix backend && npm ci --prefix frontend",
+    "dev": "concurrently -n api,web -c blue,magenta \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "start": "npm --prefix backend start",
+    "seed": "npm --prefix backend run seed",
+    "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
+    "test": "npm --prefix backend test && npm --prefix frontend test",
+    "check": "npm run lint && npm --prefix frontend run typecheck && npm test && npm --prefix frontend run build"
   },
   "devDependencies": {
-    "concurrently": "^8.2.2",
-    "nodemon": "^3.1.10"
+    "concurrently": "^9.2.1"
   }
 }

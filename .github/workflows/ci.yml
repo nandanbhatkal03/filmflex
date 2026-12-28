@@ -1,0 +1,125 @@
+# Free on GitHub-hosted runners for public repositories. No secrets needed: the Docker job
+# makes throwaway values for its one run, and Stripe stays unconfigured (checkout answers 503).
+name: CI
+
+on:
+  push:
+    branches: [main, audit-fixes]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend lint and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      # Includes the API contract tests and the check that the frontend's generated types are current.
+      - run: npm test
+
+  frontend:
+    name: Frontend lint, types, unit tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    name: Docker images, Compose smoke test and accessibility scan
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Throwaway configuration for this run
+        run: |
+          {
+            echo "JWT_SECRET=$(openssl rand -hex 48)"
+            echo "ADMIN_EMAIL=ci-admin@example.com"
+            echo "ADMIN_PASSWORD=$(openssl rand -hex 16)"
+            echo "EMAIL_PROVIDER=none"
+            echo "RATE_LIMIT=false"
+          } > backend/.env
+
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait --wait-timeout 180
+
+      - name: Seed the database
+        run: docker compose run --rm api npm run seed
+
+      - name: Smoke test through the nginx proxy
+        run: |
+          set -euo pipefail
+          base=http://localhost:8080
+          check() { code=$(curl -s -o /dev/null -w '%{http_code}' "$1"); echo "$code $1"; [ "$code" = "$2" ]; }
+          check $base/ 200
+          check $base/movies 200                       # client-side route served by the SPA fallback
+          check $base/api/health/live 200
+          check $base/api/health/ready 200
+          check $base/api/health 200
+          check $base/api/movies?limit=1 200
+          check $base/api/nope 404
+          curl -sI $base/ | grep -i '^content-security-policy:'
+          curl -sI $base/ | grep -i '^x-content-type-options: nosniff'
+          curl -sI $base/api/movies | grep -i '^x-request-id:'
+          curl -sI $base/api/movies | grep -i '^x-total-count:'
+          curl -s $base/api/movies?limit=1 | node -e "const a=JSON.parse(require('fs').readFileSync(0,'utf8')); if(!Array.isArray(a)||!a.length) process.exit(1); console.log('movie:', a[0].title)"
+          curl -s "$base/socket.io/?EIO=4&transport=polling" | grep -q '"sid"' && echo "socket.io handshake ok"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Accessibility and mobile scan of the running stack (22 pages)
+        working-directory: e2e
+        env:
+          APP_URL: http://localhost:8080
+          API_URL: http://localhost:8080/api
+          PW_CHANNEL: chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          export $(grep -E '^ADMIN_(EMAIL|PASSWORD)=' ../backend/.env | xargs)
+          npm run a11y
+
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color
