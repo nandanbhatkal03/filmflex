@@ -88,13 +88,13 @@ const ManageShowtimes: React.FC = () => {
     
     switch (status) {
       case 'scheduled':
-        return 'bg-blue-500/20 text-blue-500';
+        return 'bg-blue-500/20 text-blue-300';
       case 'ongoing':
         return 'bg-green-500/20 text-green-400';
       case 'completed':
         return 'bg-gray-500/20 text-gray-400';
       case 'cancelled':
-        return 'bg-red-500/20 text-red-500';
+        return 'bg-red-500/20 text-red-300';
       default:
         return 'bg-gray-500/20 text-gray-400';
     }

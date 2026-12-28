@@ -56,7 +56,7 @@ const Confirmation: React.FC = () => {
   if (error || !booking) {
     return (
       <div className="max-w-2xl mx-auto p-8 text-center">
-        <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/20 text-red-500">
+        <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/20 text-red-300">
           <AlertCircle className="h-8 w-8" />
         </div>
         <h1 className="text-2xl font-bold text-white mb-2">Booking Not Found</h1>
@@ -113,7 +113,7 @@ const Confirmation: React.FC = () => {
           </>
         ) : (
           <>
-            <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/20 text-red-500">
+            <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/20 text-red-300">
               <AlertCircle className="h-8 w-8" />
             </div>
             <h1 className="text-3xl font-bold text-white mb-2">

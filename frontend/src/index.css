@@ -105,3 +105,9 @@
 .font-poppins {
   font-family: 'Poppins', sans-serif;
 }
+
+/* Recharts keeps its (hidden) tooltip at the last hover position, which can lie outside the
+   chart after a resize and make a phone-sized page scroll sideways. Keep it inside the chart. */
+.recharts-wrapper {
+  overflow: hidden;
+}

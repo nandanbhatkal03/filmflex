@@ -72,7 +72,7 @@ const ManageMovies: React.FC = () => {
       case 'active':
         return 'bg-green-500/20 text-green-400';
       case 'upcoming':
-        return 'bg-blue-500/20 text-blue-500';
+        return 'bg-blue-500/20 text-blue-300';
       case 'archived':
         return 'bg-gray-500/20 text-gray-400';
       default:

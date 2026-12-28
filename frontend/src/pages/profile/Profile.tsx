@@ -261,7 +261,7 @@ const Profile: React.FC = () => {
                                 <IndianRupee className="h-4 w-4 mr-1" />
                                 {booking.totalAmount}
                               </p>
-                              <span className={`text-xs ${booking.status === 'confirmed' ? 'bg-green-500/20 text-green-400' : booking.status === 'cancelled' ? 'bg-red-500/20 text-red-500' : 'bg-yellow-500/20 text-yellow-500'} px-2 py-1 rounded`}>
+                              <span className={`text-xs ${booking.status === 'confirmed' ? 'bg-green-500/20 text-green-400' : booking.status === 'cancelled' ? 'bg-red-500/20 text-red-300' : 'bg-yellow-500/20 text-yellow-300'} px-2 py-1 rounded`}>
                                 {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
                               </span>
                               {booking.refund?.status && (

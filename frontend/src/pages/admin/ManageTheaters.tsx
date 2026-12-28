@@ -65,9 +65,9 @@ const ManageTheaters: React.FC = () => {
       case 'active':
         return 'bg-green-500/20 text-green-400';
       case 'maintenance':
-        return 'bg-yellow-500/20 text-yellow-500';
+        return 'bg-yellow-500/20 text-yellow-300';
       case 'closed':
-        return 'bg-red-500/20 text-red-500';
+        return 'bg-red-500/20 text-red-300';
       default:
         return 'bg-gray-500/20 text-gray-400';
     }

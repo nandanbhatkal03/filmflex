@@ -130,7 +130,7 @@ const Analytics: React.FC = () => {
       <h1 className="text-2xl font-bold text-white">Analytics Dashboard</h1>
       
       {error && (
-        <div className="bg-red-500/20 text-red-500 p-4 rounded-md mb-4">
+        <div className="bg-red-500/20 text-red-300 p-4 rounded-md mb-4">
           {error}
         </div>
       )}
@@ -673,7 +673,7 @@ const Analytics: React.FC = () => {
             <CardContent className="p-6">
               <div className="text-gray-400 text-sm">{stat.title}</div>
               <div className="text-white text-2xl font-bold mt-2">{stat.value}</div>
-              <div className={`${stat.positive ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-500"} text-xs px-2 py-1 rounded-full w-fit mt-2`}>
+              <div className={`${stat.positive ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-300"} text-xs px-2 py-1 rounded-full w-fit mt-2`}>
                 {stat.change}
               </div>
             </CardContent>
