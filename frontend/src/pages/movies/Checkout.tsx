@@ -4,6 +4,7 @@ import { useProfile } from '@/hooks/queries';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { bookingsAPI, showtimesAPI, apiErrorMessage } from '@/utils/api';
+import { heldSeats, pendingCheckout, type HeldSeats } from '@/lib/booking-session';
 import {
   CreditCard,
   Loader2,
@@ -22,39 +23,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 
-interface BookingInfo {
-  showtimeId: string;
-  seats: string[];
-  lockedUntil: string;
-  movieTitle: string;
-  theaterName: string;
-  date: string;
-  time: string;
-  screen: string;
-}
-
-interface Quote {
-  ticketPrice: number;
-  seatCount: number;
-  subtotal: number;
-  convenienceFeePercent: number;
-  convenienceFee: number;
-  discount: number;
-  promoCode: string | null;
-  promoTitle: string | null;
-  promoNote: string | null;
-  totalAmount: number;
-}
-
-const readBookingInfo = (): BookingInfo | null => {
-  try {
-    const info = JSON.parse(sessionStorage.getItem('bookingInfo') || 'null');
-    return info?.showtimeId && info?.seats?.length ? info : null;
-  } catch {
-    return null;
-  }
-};
-
 const readAppliedOffer = (): string => {
   try {
     return JSON.parse(localStorage.getItem('appliedOffer') || 'null')?.code || '';
@@ -71,7 +39,7 @@ const formatCountdown = (ms: number) => {
 const Checkout = () => {
   const navigate = useNavigate();
   const { id: movieId } = useParams();
-  const [info] = useState<BookingInfo | null>(readBookingInfo);
+  const [info] = useState<HeldSeats | null>(heldSeats.read);
   const [customer, setCustomer] = useState({ name: '', email: '', phone: '' });
   const [promoInput, setPromoInput] = useState('');
   const [promoCode, setPromoCode] = useState<string>(readAppliedOffer);
@@ -87,14 +55,14 @@ const Checkout = () => {
   }, [info]);
 
   // Prefill customer details from the profile (fields the customer already typed win).
-  const profile = useProfile<{ name?: string; email?: string; phone?: string }>().data;
+  const profile = useProfile().data;
   useEffect(() => {
     if (!profile) return;
     setCustomer((c) => ({ name: c.name || profile.name || '', email: c.email || profile.email || '', phone: c.phone || profile.phone || '' }));
   }, [profile]);
 
   // Price breakdown from the server (the same calculation the booking will use).
-  const quoteQuery = useQuery<Quote>({
+  const quoteQuery = useQuery({
     queryKey: ['quote', info?.showtimeId, info?.seats, promoCode],
     queryFn: () => bookingsAPI.getQuote({ showtimeId: info!.showtimeId, seats: info!.seats, promoCode: promoCode || null }),
     enabled: Boolean(info),
@@ -133,7 +101,7 @@ const Checkout = () => {
       } catch {
         /* the hold expires on its own */
       }
-      sessionStorage.removeItem('bookingInfo');
+      heldSeats.clear();
     }
     navigate(-1);
   };
@@ -158,14 +126,14 @@ const Checkout = () => {
       });
       const checkout = await bookingsAPI.createCheckoutSession(pending.bookingId);
       // Remembered for the return page (/booking/return), which waits for the webhook.
-      sessionStorage.setItem('pendingCheckout', JSON.stringify({
+      pendingCheckout.save({
         bookingId: pending.bookingId,
         movieId,
         movieTitle: info.movieTitle,
         holdExpiresAt: checkout.holdExpiresAt,
-      }));
+      });
       window.location.assign(checkout.url); // Stripe's hosted payment page
-    } catch (err: any) {
+    } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not start the payment.'));
       setIsProcessing(false);
     }

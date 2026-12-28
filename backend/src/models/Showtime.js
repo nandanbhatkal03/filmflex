@@ -48,6 +48,9 @@ showtimeSchema.index({ hasLocks: 1 });
 showtimeSchema.index({ status: 1, startsAt: 1 });
 
 showtimeSchema.virtual('availableSeats').get(function availableSeats() {
+  // Left out when the query did not load totalSeats (e.g. a booking's populated showtime),
+  // instead of sending NaN, which JSON turns into null.
+  if (typeof this.totalSeats !== 'number') return undefined;
   return Math.max(0, this.totalSeats - (this.bookedCount || 0));
 });
 

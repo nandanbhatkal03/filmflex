@@ -20,9 +20,9 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
-      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
-      // TEMPORARY: back to "error" once the typed API layer (audit item A3) removes the remaining `any`s.
-      "@typescript-eslint/no-explicit-any": "warn",
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
+      // API data is typed from the backend's contracts (src/types/api.generated.ts), so `any` is never needed.
+      "@typescript-eslint/no-explicit-any": "error",
     },
   }
 );

@@ -18,7 +18,7 @@ import AuthLayout from "@/components/auth/AuthLayout";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAdmin } from "@/contexts/AdminContext";
-import { apiErrorMessage } from "@/utils/api";
+import { apiErrorMessage, apiErrorOf } from "@/utils/api";
 import { Loader2 } from "lucide-react";
 
 const loginSchema = z.object({
@@ -75,10 +75,10 @@ const Login: React.FC = () => {
         });
         navigate(from);
       }
-    } catch (error: any) {
+    } catch (error) {
       toast({
         title: "Login failed",
-        description: error.response
+        description: apiErrorOf(error).status !== undefined
           ? apiErrorMessage(error, "Invalid credentials. Please try again.")
           : "Can't reach the server. Is the backend running?",
         variant: "destructive",

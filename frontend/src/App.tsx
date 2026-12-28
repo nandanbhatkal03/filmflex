@@ -7,7 +7,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/lib/query-client";
 import LiveQuerySync from "@/components/LiveQuerySync";
 import PageLoader from "@/components/PageLoader";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import MainLayout from "./components/layout/MainLayout";
 // The admin shell is its own chunk too: customers never download it.
 const AdminLayout = lazy(() => import("./components/layout/AdminLayout"));

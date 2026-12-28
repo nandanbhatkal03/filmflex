@@ -263,9 +263,15 @@ The tests cover:
 - admin catalog rules and dashboard revenue;
 - the automatic schedule (every active screen filled once, admin shows untouched, booked shows kept on rebuild, statuses, pricing) and hiding started shows;
 - real-time events over a real Socket.IO connection (catalog changes, seat counts, admin-only booking news that non-admins never receive);
-- TMDB import against a fake TMDB (field mapping, re-imports keep admin choices, duplicates adopted, bad keys).
+- TMDB import against a fake TMDB (field mapping, re-imports keep admin choices, duplicates adopted, bad keys);
+- API contracts: every route's success response is checked against its strict schema (a missing, renamed, mistyped or leaked field fails), error bodies share one shape, every route in `src/routes` has a contract, and the frontend's generated types are up to date.
 
-Frontend checks: `cd frontend && npx tsc --noEmit -p tsconfig.app.json && npm run build`.
+Frontend checks (TypeScript strict mode; `any` is a lint error):
+
+```bash
+cd frontend
+npm run typecheck && npm run lint && npm run build
+```
 
 **Browser end-to-end test** (`e2e/`). It drives your installed Chrome, headless, through the real app and Stripe's real test-mode Checkout page:
 1. Register, log in, open a movie, pick a showtime and two seats.
@@ -282,11 +288,27 @@ npm test        # set CHROME_PATH if Chrome isn't in the default location
 
 It creates real test-mode payments and refunds in your Stripe sandbox, and two `e2e_`/`watch_` users in your database per run.
 
+**Accessibility and mobile scan** (`e2e/a11y.cjs`). It opens 22 pages as a guest, a customer and the admin, and runs [axe-core](https://github.com/dequelabs/axe-core) (WCAG 2.1 A and AA rules) on each. It also fails a page that scrolls sideways on a 375 px phone screen or throws a JavaScript error. It needs the backend, the frontend and the admin account from `backend/.env`:
+
+```bash
+cd e2e
+npm run a11y
+```
+
 ---
 
 ## API reference
 
 Base URL `http://localhost:5000/api`.
+
+**Contracts and types.** `backend/src/contracts` describes every response body as a zod schema, and `backend/src/validators` every request. The frontend's TypeScript types (`frontend/src/types/api.generated.ts`) are generated from both, so the two sides cannot drift apart. After changing a contract or a validator:
+
+```bash
+cd backend
+npm run types   # regenerates frontend/src/types/api.generated.ts; commit it
+```
+
+`npm test` fails while the generated file is out of date, or when a response stops matching its contract.
 
 **Pagination.** List endpoints take `page` (from 1) and `limit`, and return a plain JSON array. The paging metadata comes in headers, readable cross-origin:
 - `X-Total-Count`, `X-Page`, `X-Per-Page` and `X-Total-Pages`;
@@ -348,6 +370,7 @@ Errors are JSON: `{ "message": "...", ... }`. Status codes:
 backend/
   server.js               starts the API, Socket.IO, the sweeper, the rolling schedule and the TMDB sync
   scripts/seed.js         sample data + admin from .env
+  scripts/generate-api-types.js   frontend types from the contracts and validators (npm run types)
   seedData.js             the sample movies and theaters
   src/
     app.js                Express app (webhook route gets the raw body)
@@ -356,14 +379,19 @@ backend/
     services/             seatService (atomic locks), bookingService (checkout, webhook, refunds),
                           paymentService (Stripe), pricingService, emailService, analyticsService, socketService,
                           scheduleService (rolling schedule, statuses), tmdbService (movie import)
+    contracts/            response schemas for every route (checked by test/contracts.test.js)
     controllers/ routes/ validators/ middleware/
   test/                   node:test + supertest + mongodb-memory-server
 frontend/
   src/pages/              Index, movies (MovieDetails, SeatSelection, Checkout, BookingReturn, Confirmation),
                           theaters, showtimes, offers, profile, auth, admin/*
   src/components/         booking (SeatGrid, ShowtimeSelector), admin forms, layout, shadcn/ui
-  src/utils/              api.ts (all API calls), socket.ts (live updates), pricing.ts
-  src/hooks/              use-live-refresh.ts (re-fetch a page when the server reports a change)
+  src/types/              api.generated.ts (API types generated from the backend contracts; do not edit)
+  src/utils/              api.ts (all API calls, typed), socket.ts (live updates), pricing.ts
+  src/hooks/              queries.ts (TanStack Query hooks for every read), query-keys.ts
+  src/components/LiveQuerySync.tsx   invalidates cached queries when the server reports a change
+  src/lib/                query-client.ts, booking-session.ts (seat hold and checkout handoff between pages)
+e2e/                      booking-flow.cjs (browser + Stripe test), a11y.cjs (axe-core and mobile scan)
 ```
 
 ---

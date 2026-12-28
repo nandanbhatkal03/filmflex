@@ -2,6 +2,7 @@ import React, { createContext, useState, useContext, useEffect } from 'react';
 import { authAPI } from '@/utils/api';
 import { queryClient } from '@/lib/query-client';
 import { qk } from '@/hooks/query-keys';
+import type { PublicUser } from '@/types/api.generated';
 
 /** Admin-only cached data (dashboard, settings, the all-showtimes list) goes with the admin session. */
 const forgetAdminData = () => {
@@ -34,7 +35,7 @@ const AdminContext = createContext<AdminContextType>({
 
 export const useAdmin = () => useContext(AdminContext);
 
-const toAdmin = (data: any): AdminUser => ({
+const toAdmin = (data: PublicUser): AdminUser => ({
   id: data._id,
   name: data.name,
   email: data.email,

@@ -8,17 +8,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  BarChart3,
   Calendar,
   Film,
   Ticket,
   TrendingUp,
-  Users,
-  PlayIcon
+  Users
 } from "lucide-react";
 import {
-  LineChart,
-  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -56,10 +52,10 @@ const Dashboard: React.FC = () => {
   const genreQuery = useDashboard('genres', adminDashboardAPI.getGenreData);
   const topMoviesQuery = useDashboard('top-movies', adminDashboardAPI.getTopMovies);
   const loading = [statsQuery, revenueQuery, genreQuery, topMoviesQuery].some((q) => q.isPending);
-  const stats = ((statsQuery.data as any)?.stats ?? []).map((stat: any) => ({ ...stat, icon: iconMap[stat.title] || Users }));
-  const revenueData: any[] = (revenueQuery.data as any[]) ?? [];
-  const genreData: any[] = (genreQuery.data as any[]) ?? [];
-  const topMovies: any[] = (topMoviesQuery.data as any[]) ?? [];
+  const stats = (statsQuery.data?.stats ?? []).map((stat) => ({ ...stat, icon: iconMap[stat.title] || Users }));
+  const revenueData = revenueQuery.data ?? [];
+  const genreData = genreQuery.data ?? [];
+  const topMovies = topMoviesQuery.data ?? [];
 
   return (
     <div className="space-y-8">

@@ -31,62 +31,6 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { format } from "date-fns";
 
-type RevenueDataRows = { month: string; revenue: number }[];
-type TopMoviesDataRows = { name: string; tickets: number }[];
-type TheaterDataRows = { name: string; value: number }[];
-type DemographicsDataRows = { name: string; value: number }[];
-type WeeklyTrendsRows = { day: string; tickets: number }[];
-type DailyTicketSalesRows = { date: string; tickets: number; price: number }[];
-type MovieRevenueDataRows = { 
-  id: string;
-  title: string;
-  revenue: number;
-  totalSeats: number;
-  bookedSeats: number;
-  availableSeats: number;
-  releaseDate: string;
-  endDate: string;
-  posterUrl: string;
-}[];
-type ShowtimeRevenueDataRows = {
-  id: string;
-  movieId: string;
-  movieTitle: string;
-  theaterId: string;
-  theaterName: string;
-  date: string;
-  time: string;
-  revenue: number;
-  totalSeats: number;
-  bookedSeats: number;
-  availableSeats: number;
-  price: number;
-  screen: string;
-  posterUrl: string;
-}[];
-type HistoricalRevenueDataRows = {
-  date: string;
-  showtimeRevenue: {
-    date: string;
-    totalRevenue: number;
-    totalSeats: number;
-    bookedSeats: number;
-    availableSeats: number;
-    showtimes: number;
-  }[];
-  movieRevenue: {
-    date: string;
-    movieId: string;
-    title: string;
-    revenue: number;
-    totalSeats: number;
-    bookedSeats: number;
-    availableSeats: number;
-    posterUrl: string;
-  }[];
-}[];
-type SummaryStat = { title: string; value: string; change: string; positive: boolean };
-
 const Analytics: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date());
   const [historyView, setHistoryView] = useState<'showtimes' | 'movies'>('showtimes');
@@ -138,19 +82,17 @@ const Analytics: React.FC = () => {
     placeholderData: keepPreviousData,
   });
 
-  const summaryStats: SummaryStat[] = (statsQ.data as { stats?: SummaryStat[] } | undefined)?.stats ?? [];
-  const revenueData = (monthlyQ.data ?? []) as RevenueDataRows;
-  const topMoviesData: TopMoviesDataRows = ((topMoviesQ.data ?? []) as { title: string; bookings: number }[]).map((movie) => ({
-    name: movie.title,
-    tickets: Number(movie.bookings) || 0,
-  }));
-  const theaterData = (occupancyQ.data ?? []) as TheaterDataRows;
-  const demographicsData = (demographicsQ.data ?? []) as DemographicsDataRows;
-  const weeklyTrends = (weeklyQ.data ?? []) as WeeklyTrendsRows;
-  const historicalRevenueData = (historicalQ.data ?? []) as HistoricalRevenueDataRows;
-  const dailyTicketSales = (dailyQ.data ?? []) as DailyTicketSalesRows;
-  const movieRevenueData = (movieRevenueQ.data ?? []) as MovieRevenueDataRows;
-  const showtimeRevenueData = (showtimeRevenueQ.data ?? []) as ShowtimeRevenueDataRows;
+  const summaryStats = statsQ.data?.stats ?? [];
+  const revenueData = monthlyQ.data ?? [];
+  // The chart is labelled "tickets", so it plots tickets (a booking can hold several).
+  const topMoviesData = (topMoviesQ.data ?? []).map((movie) => ({ name: movie.title, tickets: movie.tickets }));
+  const theaterData = occupancyQ.data ?? [];
+  const demographicsData = demographicsQ.data ?? [];
+  const weeklyTrends = weeklyQ.data ?? [];
+  const historicalRevenueData = historicalQ.data ?? [];
+  const dailyTicketSales = dailyQ.data ?? [];
+  const movieRevenueData = movieRevenueQ.data ?? [];
+  const showtimeRevenueData = showtimeRevenueQ.data ?? [];
 
   const loading = [statsQ, monthlyQ, topMoviesQ, occupancyQ, demographicsQ, weeklyQ, historicalQ].some((q) => q.isPending);
   const failed = (
@@ -264,9 +206,9 @@ const Analytics: React.FC = () => {
                   />
                   <YAxis stroke="#999" />
                   <Tooltip
-                    formatter={(value: any, name: string) => {
+                    formatter={(value: number | string, name: string) => {
                       if (name === 'tickets') return [value, 'Tickets Sold'];
-                      if (name === 'price') return [formatCurrency(value), 'Ticket Price'];
+                      if (name === 'price') return [formatCurrency(Number(value)), 'Ticket Price'];
                       return [value, name];
                     }}
                     labelFormatter={(label) => {
@@ -447,7 +389,7 @@ const Analytics: React.FC = () => {
                     <div className="flex-1">
                       <h3 className="text-white font-medium text-lg mb-1">{movie.title}</h3>
                       <div className="text-gray-400 text-sm mb-2">
-                        {format(new Date(movie.releaseDate), 'MMM dd, yyyy')} - {format(new Date(movie.endDate), 'MMM dd, yyyy')}
+                        {movie.releaseDate ? format(new Date(movie.releaseDate), 'MMM dd, yyyy') : '?'} - {movie.endDate ? format(new Date(movie.endDate), 'MMM dd, yyyy') : '?'}
                       </div>
                       <div className="text-white font-semibold text-xl mb-2">
                         {formatCurrency(movie.revenue)}
@@ -550,8 +492,8 @@ const Analytics: React.FC = () => {
                       <YAxis yAxisId="left" stroke="#9b87f5" tickFormatter={formatCurrency} />
                       <YAxis yAxisId="right" orientation="right" stroke="#4CAF50" />
                       <Tooltip
-                        formatter={(value: any, name: string) => {
-                          if (name === 'revenue') return [formatCurrency(value), 'Revenue'];
+                        formatter={(value: number | string, name: string) => {
+                          if (name === 'revenue') return [formatCurrency(Number(value)), 'Revenue'];
                           if (name === 'bookedSeats') return [value, 'Booked Seats'];
                           if (name === 'availableSeats') return [value, 'Available Seats'];
                           return [value, name];
@@ -709,7 +651,7 @@ const Analytics: React.FC = () => {
                   <XAxis dataKey="month" stroke="#999" />
                   <YAxis stroke="#999" tickFormatter={formatCurrency} />
                   <Tooltip
-                    formatter={(value: any) => [formatCurrency(value), 'Revenue']}
+                    formatter={(value: number | string) => [formatCurrency(Number(value)), 'Revenue']}
                     contentStyle={{ backgroundColor: '#1A1F2C', border: '1px solid #333' }}
                     labelStyle={{ color: '#fff' }}
                   />
@@ -802,7 +744,7 @@ const Analytics: React.FC = () => {
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(value: any) => [`${value}%`, 'Occupancy Rate']}
+                    formatter={(value: number | string) => [`${value}%`, 'Occupancy Rate']}
                     contentStyle={{ backgroundColor: '#1A1F2C', border: '1px solid #333' }}
                     labelStyle={{ color: '#fff' }}
                   />
@@ -841,7 +783,7 @@ const Analytics: React.FC = () => {
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(value: any) => [`${value}%`, 'Percentage']}
+                    formatter={(value: number | string) => [`${value}%`, 'Percentage']}
                     contentStyle={{ backgroundColor: '#1A1F2C', border: '1px solid #333' }}
                     labelStyle={{ color: '#fff' }}
                   />

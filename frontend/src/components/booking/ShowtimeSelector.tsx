@@ -2,21 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-export interface SelectableShowtime {
-  _id: string;
-  date: string; // YYYY-MM-DD
-  time: string;
-  startsAt?: string;
-  price: number | string;
-  screen: string;
-  availableSeats: number;
-  status?: string;
-  theaterId: { _id: string; name: string; location?: string } | string;
-}
+import type { Showtime } from "@/types/api.generated";
 
 interface ShowtimeSelectorProps {
-  showtimes: SelectableShowtime[];
+  showtimes: Showtime[];
   onSelect: (showtimeId: string) => void;
 }
 
@@ -47,9 +36,10 @@ const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({ showtimes, onSelect
   }, [dates, selectedDate]);
 
   const byTheater = useMemo(() => {
-    const groups = new Map<string, { name: string; times: SelectableShowtime[] }>();
+    const groups = new Map<string, { name: string; times: Showtime[] }>();
     for (const s of bookable.filter((x) => x.date === selectedDate)) {
-      const t = typeof s.theaterId === "string" ? { _id: s.theaterId, name: "Theater" } : s.theaterId;
+      const t = s.theaterId;
+      if (!t) continue; // theater deleted
       if (!groups.has(t._id)) groups.set(t._id, { name: t.name, times: [] });
       groups.get(t._id)!.times.push(s);
     }

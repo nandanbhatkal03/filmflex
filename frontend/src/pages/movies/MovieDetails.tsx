@@ -3,27 +3,8 @@ import React, { useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Calendar, Clock, Film, Star, Ticket, IndianRupee, Loader2 } from "lucide-react";
-import ShowtimeSelector, { SelectableShowtime } from "@/components/booking/ShowtimeSelector";
+import ShowtimeSelector from "@/components/booking/ShowtimeSelector";
 import { useMovie, useShowtimes } from "@/hooks/queries";
-
-// Define interfaces for our data types
-interface Movie {
-  _id: string;
-  title: string;
-  posterUrl: string;
-  backdropUrl: string;
-  duration: string;
-  genre: string[];
-  releaseDate: string;
-  status: string;
-  description: string;
-  price: string;
-  director: string;
-  cast: string[];
-  rating: number;
-  trailer: string;
-}
-
 
 const MovieDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -31,8 +12,8 @@ const MovieDetails: React.FC = () => {
   
   const [pickedShowtimeId, setSelectedShowtimeId] = useState<string | null>(null);
   // New shows, seat counts and started shows (which drop off the list) update live (LiveQuerySync).
-  const movieQuery = useMovie<Movie>(id);
-  const showtimesQuery = useShowtimes<SelectableShowtime>({ movieId: id ?? "" }, Boolean(id));
+  const movieQuery = useMovie(id);
+  const showtimesQuery = useShowtimes({ movieId: id }, Boolean(id));
   const movie = movieQuery.data ?? null;
   const showtimes = showtimesQuery.data ?? [];
   const loading = movieQuery.isPending || showtimesQuery.isPending;

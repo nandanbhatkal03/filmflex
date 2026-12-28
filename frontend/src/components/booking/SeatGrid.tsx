@@ -4,6 +4,7 @@ import { qk } from '@/hooks/query-keys';
 import { statusOf as statusOfError } from '@/lib/query-client';
 import { Loader2 } from 'lucide-react';
 import { showtimesAPI } from '@/utils/api';
+import type { SeatStatus as SeatState } from '@/types/api.generated';
 import { subscribeToSeats } from '@/utils/socket';
 
 type SeatStatus = 'available' | 'selected' | 'reserved' | 'locked';
@@ -48,11 +49,6 @@ interface SeatGridProps {
   unavailableSeats?: string[];
 }
 
-interface LayoutCell {
-  id: string;
-  status: 'available' | 'reserved' | 'locked';
-  lockedByYou?: boolean;
-}
 
 const MAX_SEATS = 10;
 
@@ -89,18 +85,18 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, refreshKe
   const layout = useMemo(() => {
     const data = layoutQuery.data;
     if (!data) return null;
-    const status: Record<string, LayoutCell['status']> = {};
+    const status: Record<string, SeatState> = {};
     const mine: string[] = [];
     const rowKeys = Object.keys(data.seatLayout);
     for (const row of rowKeys) {
-      for (const cell of Object.values(data.seatLayout[row]) as LayoutCell[]) {
+      for (const cell of Object.values(data.seatLayout[row] ?? {})) {
         status[cell.id] = cell.status;
         if (cell.lockedByYou) mine.push(cell.id);
       }
     }
     return {
       rows: rowKeys,
-      seatsPerRow: data.seatsPerRow || Math.max(...rowKeys.map((r) => Object.keys(data.seatLayout[r]).length)),
+      seatsPerRow: data.seatsPerRow || Math.max(...rowKeys.map((r) => Object.keys(data.seatLayout[r] ?? {}).length)),
       status,
       mine,
       price: Number(data.price) || 0,

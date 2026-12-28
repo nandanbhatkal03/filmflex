@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Settings as SettingsIcon, IndianRupee, AlertTriangle, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { adminSettingsAPI } from "@/utils/api";
+import { adminSettingsAPI, apiErrorMessage } from "@/utils/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAdminSettings } from "@/hooks/queries";
 import { qk } from "@/hooks/query-keys";
@@ -28,7 +28,7 @@ const Settings: React.FC = () => {
   
   // Loading and error states
   const queryClient = useQueryClient();
-  const settingsQuery = useAdminSettings<any>();
+  const settingsQuery = useAdminSettings();
   const isLoading = settingsQuery.isPending;
   const error = settingsQuery.isError
     ? statusOf(settingsQuery.error) === 401
@@ -137,11 +137,11 @@ const Settings: React.FC = () => {
         title: `${section} settings saved`,
         description: "Your changes have been applied successfully",
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error(`Error saving ${section} settings:`, err);
       toast({
         title: `Failed to save ${section} settings`,
-        description: err?.response?.data?.message || "An error occurred while saving settings",
+        description: apiErrorMessage(err, "An error occurred while saving settings"),
         variant: "destructive"
       });
     }
@@ -159,11 +159,11 @@ const Settings: React.FC = () => {
           description: "All settings have been reset to their default values",
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error("Error resetting settings:", err);
       toast({
         title: "Failed to reset settings",
-        description: err?.response?.data?.message || "An error occurred while resetting settings",
+        description: apiErrorMessage(err, "An error occurred while resetting settings"),
         variant: "destructive"
       });
     }

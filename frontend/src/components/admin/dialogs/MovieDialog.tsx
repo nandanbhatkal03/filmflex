@@ -8,27 +8,14 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import MovieForm, { MovieFormData } from "../forms/MovieForm";
+import type { Movie } from "@/types/api.generated";
 
 interface MovieDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (data: MovieFormData) => void;
   isSubmitting?: boolean;
-  movie?: {
-    _id: string;
-    title: string;
-    posterUrl: string;
-    duration: string;
-    genre: string[] | string;
-    releaseDate: Date;
-    status: "active" | "upcoming" | "archived";
-    description: string;
-    price?: string;
-    backdropUrl?: string;
-    director?: string;
-    cast?: string[];
-    rating?: number;
-  };
+  movie?: Movie;
   mode: "add" | "edit";
 }
 
@@ -59,7 +46,18 @@ const MovieDialog: React.FC<MovieDialogProps> = ({
         </DialogHeader>
 
         <MovieForm
-          defaultValues={movie}
+          defaultValues={
+            movie && {
+              title: movie.title,
+              genre: movie.genre.join(", "),
+              duration: movie.duration,
+              releaseDate: new Date(movie.releaseDate),
+              posterUrl: movie.posterUrl,
+              description: movie.description,
+              status: movie.status,
+              price: movie.price,
+            }
+          }
           onSubmit={handleSubmit}
           isSubmitting={isSubmitting}
         />

@@ -3,7 +3,6 @@ import React from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@/lib/zodResolver";
-import { toast } from "sonner";
 
 import {
   Form,
@@ -62,15 +61,8 @@ const TheaterForm: React.FC<TheaterFormProps> = ({
     },
   });
 
-  const handleSubmit = async (data: TheaterFormData) => {
-    try {
-      await onSubmit(data);
-      toast.success("Theater saved successfully!");
-    } catch (error) {
-      console.error("Error saving theater:", error);
-      toast.error("Failed to save theater");
-    }
-  };
+  // The page reports success or the server's error.
+  const handleSubmit = (data: TheaterFormData) => onSubmit(data);
 
   return (
     <Form {...form}>

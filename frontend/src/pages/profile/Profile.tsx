@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { profileAPI, bookingsAPI, apiErrorMessage } from "@/utils/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { flattenPages, useMyBookingPages, useProfile } from "@/hooks/queries";
+import type { Booking, Profile as ProfileData } from "@/types/api.generated";
 import { qk } from "@/hooks/query-keys";
 import { 
   User, 
@@ -33,11 +34,11 @@ const Profile: React.FC = () => {
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const profileQuery = useProfile<any>();
+  const profileQuery = useProfile();
   const profileData = profileQuery.data ?? null;
   const loading = profileQuery.isPending;
   // Booking history is paged by the API (newest first); "Load more" fetches the next page.
-  const bookingsQuery = useMyBookingPages<any>();
+  const bookingsQuery = useMyBookingPages();
   const { items: bookings, total: bookingTotal } = flattenPages(bookingsQuery.data);
   const [notifications, setNotifications] = useState({
     booking: true,
@@ -56,12 +57,12 @@ const Profile: React.FC = () => {
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   // Cancellation is allowed up to 2 hours before the show (the server enforces this too)
-  const canCancel = (booking: any) =>
+  const canCancel = (booking: Booking) =>
     booking.status === 'confirmed' &&
     booking.showtimeId?.startsAt &&
     new Date(booking.showtimeId.startsAt).getTime() - Date.now() >= 2 * 60 * 60 * 1000;
 
-  const handleCancelBooking = async (booking: any) => {
+  const handleCancelBooking = async (booking: Booking) => {
     const ok = window.confirm(
       `Cancel your booking for ${booking.movieId?.title || 'this movie'} (seats ${booking.seats.join(', ')})? You'll get a full refund of ₹${booking.totalAmount}.`
     );
@@ -76,7 +77,7 @@ const Profile: React.FC = () => {
         queryClient.invalidateQueries({ queryKey: qk.showtimes.all }),
       ]);
       toast({ title: 'Booking cancelled', description: result.message });
-    } catch (error: any) {
+    } catch (error) {
       toast({ title: 'Could not cancel', description: apiErrorMessage(error), variant: 'destructive' });
     } finally {
       setCancellingId(null);
@@ -110,7 +111,7 @@ const Profile: React.FC = () => {
     try {
       setIsUpdating(true);
       const updated = await profileAPI.updateProfile(formData);
-      queryClient.setQueryData(qk.profile, (old: object | undefined) => ({ ...old, ...updated }));
+      queryClient.setQueryData<ProfileData>(qk.profile, updated);
       toast({
         title: "Success",
         description: "Profile updated successfully",
@@ -290,7 +291,7 @@ const Profile: React.FC = () => {
                                 {cancellingId === booking._id ? 'Cancelling...' : 'Cancel booking'}
                               </Button>
                             )}
-                            {booking.status === 'confirmed' && !canCancel(booking) && new Date(booking.showtimeId?.startsAt) > new Date() && (
+                            {booking.status === 'confirmed' && !canCancel(booking) && booking.showtimeId && new Date(booking.showtimeId.startsAt) > new Date() && (
                               <span className="ml-auto text-xs text-gray-400">Cancellation closes 2 hours before the show</span>
                             )}
                           </div>

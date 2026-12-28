@@ -1,6 +1,6 @@
 
 import React, { useEffect } from "react";
-import { Link, useParams, useNavigate } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   CheckCircle,
@@ -17,43 +17,9 @@ import { useBookingByCode } from "@/hooks/queries";
 import { format } from "date-fns";
 import { toast } from "sonner";
 
-interface BookingData {
-  _id: string;
-  confirmationCode: string;
-  seats: string[];
-  totalAmount: number;
-  subtotal: number;
-  convenienceFee: number;
-  discount: number;
-  promoCode?: string | null;
-  refund?: { status?: string };
-  status: string;
-  customerName: string;
-  customerEmail: string;
-  customerPhone: string;
-  movieId: {
-    _id: string;
-    title: string;
-    posterUrl: string;
-  };
-  theaterId: {
-    _id: string;
-    name: string;
-    location: string;
-  };
-  showtimeId: {
-    _id: string;
-    date: string;
-    time: string;
-    screen: string;
-  };
-  createdAt: string;
-}
-
 const Confirmation: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const bookingQuery = useBookingByCode<BookingData>(id);
+  const bookingQuery = useBookingByCode(id);
   const booking = bookingQuery.data ?? null;
   const loading = Boolean(id) && bookingQuery.isPending;
   const error = !id ? "Booking ID is missing" : bookingQuery.isError ? "Failed to load booking details. Please try again." : null;
@@ -71,7 +37,7 @@ const Confirmation: React.FC = () => {
   const formatDate = (dateString: string) => {
     try {
       return format(new Date(dateString), 'MMM dd, yyyy');
-    } catch (error) {
+    } catch {
       return dateString;
     }
   };
@@ -105,9 +71,13 @@ const Confirmation: React.FC = () => {
   }
 
   const isConfirmed = booking.status === 'confirmed';
+  // The movie, show or theater can be missing if an admin deleted it after the booking.
+  const movieTitle = booking.movieId?.title ?? 'Movie';
+  const show = booking.showtimeId;
+  const theater = booking.theaterId;
 
   const shareBooking = async () => {
-    const text = `My FilmFlex booking: ${booking.movieId.title}, ${formatDate(booking.showtimeId.date)} at ${booking.showtimeId.time} (${booking.confirmationCode})`;
+    const text = `My FilmFlex booking: ${movieTitle}${show ? `, ${formatDate(show.date)} at ${show.time}` : ''} (${booking.confirmationCode})`;
     try {
       if (navigator.share) {
         await navigator.share({ title: 'FilmFlex booking', text });
@@ -161,7 +131,7 @@ const Confirmation: React.FC = () => {
       <div className="bg-filmflex-dark rounded-lg border border-white/10 overflow-hidden mb-8">
         <div className="p-6 border-b border-white/10">
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-bold text-white">{booking.movieId.title}</h2>
+            <h2 className="text-lg font-bold text-white">{movieTitle}</h2>
             <span className="text-sm text-gray-400">Booking ID: {booking.confirmationCode}</span>
           </div>
         </div>
@@ -172,10 +142,10 @@ const Confirmation: React.FC = () => {
               <p className="text-sm text-gray-400">Date & Time</p>
               <p className="flex items-center text-white">
                 <Calendar className="h-4 w-4 mr-2 text-filmflex-primary-text" />
-                {formatDate(booking.showtimeId.date)}
+                {show ? formatDate(show.date) : 'Date unavailable'}
                 <span className="mx-2">•</span>
                 <Clock className="h-4 w-4 mr-2 text-filmflex-primary-text" />
-                {booking.showtimeId.time}
+                {show?.time}
               </p>
             </div>
             
@@ -184,11 +154,11 @@ const Confirmation: React.FC = () => {
               <p className="flex items-start text-white">
                 <MapPin className="h-4 w-4 mr-2 text-filmflex-primary-text mt-0.5" />
                 <span>
-                  <span className="font-medium">{booking.theaterId.name}</span>
+                  <span className="font-medium">{theater?.name ?? 'Theater unavailable'}</span>
                   <br />
-                  <span className="text-sm text-gray-400">{booking.theaterId.location}</span>
+                  <span className="text-sm text-gray-400">{theater?.location}</span>
                   <br />
-                  <span className="text-sm">Screen {booking.showtimeId.screen}</span>
+                  <span className="text-sm">Screen {show?.screen ?? '-'}</span>
                 </span>
               </p>
             </div>

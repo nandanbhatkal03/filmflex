@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { 
   Accordion,
   AccordionContent,
@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 
 const FAQ: React.FC = () => {
-  const [activeCategory, setActiveCategory] = useState("general");
   
   // FAQ categories and questions
   const faqData = {
@@ -91,7 +90,7 @@ const FAQ: React.FC = () => {
       <h1 className="text-3xl font-bold text-white mb-2">Frequently Asked Questions</h1>
       <p className="text-gray-400 mb-6">Find answers to the most common questions about using FilmFlex.</p>
       
-      <Tabs defaultValue="general" onValueChange={setActiveCategory}>
+      <Tabs defaultValue="general">
         <TabsList className="grid grid-cols-2 md:grid-cols-5 mb-8">
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="booking" id="booking">Booking</TabsTrigger>

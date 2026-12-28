@@ -8,39 +8,14 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import TheaterForm, { TheaterFormData } from "../forms/TheaterForm";
+import type { Theater } from "@/types/api.generated";
 
 interface TheaterDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (data: TheaterFormData) => void;
   isSubmitting?: boolean;
-  theater?: {
-    _id: string;
-    name: string;
-    location: string;
-    screens: number;
-    totalSeats: number;
-    basePrice?: number;
-    status: "active" | "maintenance" | "closed";
-    description?: string;
-    amenities?: string[];
-    established?: string;
-    rating?: number;
-    features?: string[];
-    imageUrl?: string;
-    heroImageUrl?: string;
-    openHours?: {
-      weekday: string;
-      weekend: string;
-    };
-    phone?: string;
-    email?: string;
-    website?: string;
-    address?: string;
-    distance?: string;
-    createdAt?: string;
-    updatedAt?: string;
-  };
+  theater?: Theater;
   mode: "add" | "edit";
 }
 
@@ -56,7 +31,7 @@ const TheaterDialog: React.FC<TheaterDialogProps> = ({
   const formDefaultValues = theater ? {
     name: theater.name,
     location: theater.location,
-    screens: typeof theater.screens === 'number' ? String(theater.screens) : theater.screens as string,
+    screens: String(theater.screens),
     capacity: theater.totalSeats ? String(theater.totalSeats) : '',
     basePrice: String(theater.basePrice ?? 250),
     status: theater.status,

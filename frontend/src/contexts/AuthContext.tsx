@@ -1,5 +1,6 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { authAPI } from '@/utils/api';
+import type { PublicUser } from '@/types/api.generated';
 import { queryClient } from '@/lib/query-client';
 
 /**
@@ -32,7 +33,7 @@ const AuthContext = createContext<AuthContextType>({
 
 export const useAuth = () => useContext(AuthContext);
 
-const toUser = (data: any): User => ({
+const toUser = (data: PublicUser): User => ({
   id: data._id,
   name: data.name,
   email: data.email,

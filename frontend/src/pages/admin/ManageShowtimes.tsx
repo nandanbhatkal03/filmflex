@@ -18,9 +18,7 @@ import {
   Calendar,
   Clock,
   Film,
-  Users,
   Loader2,
-  IndianRupee,
 } from "lucide-react";
 import {
   Table,
@@ -39,42 +37,9 @@ import { qk } from "@/hooks/query-keys";
 import { statusOf } from "@/lib/query-client";
 import CatalogSyncButton from "@/components/admin/CatalogSyncButton";
 import { format, parseISO } from "date-fns";
-
-interface Showtime {
-  _id: string;
-  movieId: {
-    _id: string;
-    title: string;
-    posterUrl: string;
-  };
-  theaterId: {
-    _id: string;
-    name: string;
-  };
-  screen: string;
-  date: string;
-  time: string;
-  availableSeats: number;
-  totalSeats: number;
-  price: number;
-  status: "scheduled" | "ongoing" | "completed" | "cancelled";
-  createdAt: string;
-  updatedAt: string;
-}
+import type { Showtime, ShowtimeBody } from "@/types/api.generated";
 
 const PAGE_SIZE = 50;
-
-/** What the API takes to create or update a showtime. */
-type ShowtimePayload = {
-  movieId: string;
-  theaterId: string;
-  screen: string;
-  date: string;
-  time: string;
-  totalSeats: number;
-  price: number;
-  status: ShowtimeFormData["status"];
-};
 
 const ManageShowtimes: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -94,7 +59,7 @@ const ManageShowtimes: React.FC = () => {
   }, [searchTerm]);
 
   // Live: show, seat-count, movie and theater changes invalidate this query (LiveQuerySync).
-  const showtimesQuery = useAdminShowtimePage<Showtime>(page, search, PAGE_SIZE);
+  const showtimesQuery = useAdminShowtimePage(page, search, PAGE_SIZE);
   const showtimes = showtimesQuery.data?.items ?? [];
   const pageInfo = { total: showtimesQuery.data?.total ?? 0, totalPages: showtimesQuery.data?.totalPages ?? 1 };
   const isLoading = showtimesQuery.isPending;
@@ -110,9 +75,9 @@ const ManageShowtimes: React.FC = () => {
 
   // Writes refresh every showtime list in the cache (this table, the public pages, theater pages).
   const changed = [qk.showtimes.all, qk.theaters.all, qk.admin.all];
-  const createShowtime = useInvalidatingMutation((payload: ShowtimePayload) => adminShowtimesAPI.create(payload), changed);
+  const createShowtime = useInvalidatingMutation((payload: ShowtimeBody) => adminShowtimesAPI.create(payload), changed);
   const updateShowtime = useInvalidatingMutation(
-    ({ id, payload }: { id: string; payload: ShowtimePayload }) => adminShowtimesAPI.update(id, payload),
+    ({ id, payload }: { id: string; payload: ShowtimeBody }) => adminShowtimesAPI.update(id, payload),
     changed,
   );
   const deleteShowtime = useInvalidatingMutation((id: string) => adminShowtimesAPI.delete(id), changed);
@@ -137,7 +102,7 @@ const ManageShowtimes: React.FC = () => {
 
   const filteredShowtimes = showtimes; // filtered by the API (search covers every page)
 
-  const toPayload = (data: ShowtimeFormData) => ({
+  const toPayload = (data: ShowtimeFormData): ShowtimeBody => ({
     movieId: data.movieId,
     theaterId: data.theaterId,
     screen: data.screen,
@@ -269,12 +234,12 @@ const ManageShowtimes: React.FC = () => {
                             <Film className="h-full w-full p-2 text-filmflex-secondary" />
                           )}
                         </div>
-                        <div className="font-medium">{showtime.movieId.title}</div>
+                        <div className="font-medium">{showtime.movieId?.title ?? "Deleted movie"}</div>
                       </div>
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col">
-                        <span>{showtime.theaterId.name}</span>
+                        <span>{showtime.theaterId?.name ?? "Deleted theater"}</span>
                       </div>
                     </TableCell>
                     <TableCell>
@@ -384,8 +349,8 @@ const ManageShowtimes: React.FC = () => {
           isSubmitting={isSubmitting}
           showtime={{
             id: selectedShowtime._id,
-            movieId: selectedShowtime.movieId._id,
-            theaterId: selectedShowtime.theaterId._id,
+            movieId: selectedShowtime.movieId?._id ?? "",
+            theaterId: selectedShowtime.theaterId?._id ?? "",
             screen: selectedShowtime.screen,
             date: parseISO(selectedShowtime.date),
             time: selectedShowtime.time,
@@ -406,7 +371,7 @@ const ManageShowtimes: React.FC = () => {
         }}
         onConfirm={handleDeleteShowtime}
         title="Delete Showtime"
-        description={selectedShowtime ? `Are you sure you want to delete this showtime for "${selectedShowtime.movieId.title}"? This action cannot be undone.` : "Are you sure you want to delete this showtime? This action cannot be undone."}
+        description={selectedShowtime ? `Are you sure you want to delete this showtime for "${selectedShowtime.movieId?.title ?? "a deleted movie"}"? This action cannot be undone.` : "Are you sure you want to delete this showtime? This action cannot be undone."}
         isDeleting={isSubmitting}
       />
     </div>

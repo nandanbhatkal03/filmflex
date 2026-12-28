@@ -6,18 +6,14 @@ import { toast } from 'sonner';
 import { AlertCircle, Loader2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { bookingsAPI, apiErrorMessage } from '@/utils/api';
+import { heldSeats, pendingCheckout } from '@/lib/booking-session';
+import type { Booking } from '@/types/api.generated';
 
 /**
  * Stripe Checkout sends the customer back here. The redirect itself proves
  * nothing: the booking is confirmed only when the server has verified the
  * payment through Stripe's signed webhook, so this page waits for that.
  */
-
-interface PendingCheckout {
-  bookingId: string;
-  movieId?: string;
-  movieTitle?: string;
-}
 
 type View =
   | { kind: 'waiting' }
@@ -40,8 +36,7 @@ const REFUND_REASONS: Record<string, string> = {
 };
 
 /** How a booking we are waiting on was settled, or null while it is still pending. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- booking shape is typed in the A3 group
-function outcomeOf(b: any): 'confirmed' | 'refunded' | 'ended' | null {
+function outcomeOf(b: Booking | undefined): 'confirmed' | 'refunded' | 'ended' | null {
   if (!b) return null;
   if (b.status === 'confirmed') return 'confirmed';
   if (b.status === 'cancelled' && b.payment?.paymentIntentId) return 'refunded';
@@ -49,27 +44,19 @@ function outcomeOf(b: any): 'confirmed' | 'refunded' | 'ended' | null {
   return null;
 }
 
-const readPending = (): PendingCheckout | null => {
-  try {
-    return JSON.parse(sessionStorage.getItem('pendingCheckout') || 'null');
-  } catch {
-    return null;
-  }
-};
-
 const BookingReturn: React.FC = () => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const bookingId = params.get('booking') || '';
   const cancelledOnStripe = params.get('cancelled') === '1';
-  const pending = readPending();
+  const pending = pendingCheckout.read();
   const backToSeats = pending?.movieId ? `/movies/${pending.movieId}` : '/movies';
   const [view, setView] = useState<View>(cancelledOnStripe ? { kind: 'cancelled' } : { kind: 'waiting' });
   const [busy, setBusy] = useState(false);
 
   const finish = useCallback(() => {
-    sessionStorage.removeItem('pendingCheckout');
-    sessionStorage.removeItem('bookingInfo');
+    pendingCheckout.clear();
+    heldSeats.clear();
     localStorage.removeItem('appliedOffer');
   }, []);
 
@@ -86,13 +73,14 @@ const BookingReturn: React.FC = () => {
   useEffect(() => {
     const b = bookingQuery.data;
     const outcome = outcomeOf(b);
+    if (!b || !outcome) return;
     if (outcome === 'confirmed') {
       finish();
       toast.success('Payment received. Your booking is confirmed!');
       navigate(`/confirmation/${b.confirmationCode}`, { replace: true });
     } else if (outcome === 'refunded') {
       finish();
-      setView({ kind: 'refunded', message: REFUND_REASONS[b.cancelReason] || 'The booking could not be completed.' });
+      setView({ kind: 'refunded', message: REFUND_REASONS[b.cancelReason ?? ''] || 'The booking could not be completed.' });
     } else if (outcome === 'ended') {
       finish();
       setView({ kind: 'ended', message: 'The payment was not completed before your seat hold ended, so you have not been charged.' });

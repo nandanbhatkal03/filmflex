@@ -2,29 +2,14 @@
 import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MapPin, Search, Star, Theater, Loader2 } from "lucide-react";
+import { MapPin, Search, Star, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { useTheaters } from "@/hooks/queries";
-
-// Theater interface
-interface Theater {
-  _id: string;
-  name: string;
-  location: string;
-  imageUrl: string;
-  rating: number;
-  features: string[];
-  description: string;
-  distance: string;
-  screens: number;
-  totalSeats: number;
-  status: string;
-  amenities: string[];
-}
+import type { Theater as TheaterData } from "@/types/api.generated";
 
 const TheaterCard: React.FC<{
-  theater: Theater;
+  theater: TheaterData;
   view: "grid" | "list";
 }> = ({ theater, view }) => {
   if (view === "grid") {
@@ -121,7 +106,7 @@ const Theaters: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [view, setView] = useState<"grid" | "list">("grid");
   // Theater changes arrive live (LiveQuerySync invalidates this query).
-  const theatersQuery = useTheaters<Theater>({ status: 'active' });
+  const theatersQuery = useTheaters({ status: 'active' });
   const theaters = theatersQuery.data ?? [];
   const loading = theatersQuery.isPending;
   const error = theatersQuery.isError ? "Failed to load theaters. Please try again later." : "";

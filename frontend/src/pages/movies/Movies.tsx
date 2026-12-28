@@ -2,34 +2,16 @@ import React, { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Search } from "lucide-react";
-import { Link } from "react-router-dom";
 import MovieCard from "@/components/movies/MovieCard";
 import { flattenPages, useGenres, useMoviePages } from "@/hooks/queries";
 import { Loader2 } from "lucide-react";
+import type { MovieQuery } from "@/types/api.generated";
 // Available filters
 const filters = [
   { name: "Now Showing", value: "active" },
   { name: "Coming Soon", value: "upcoming" },
   { name: "Top Rated", value: "top_rated" }
 ];
-
-// Interface for Movie type
-interface Movie {
-  _id: string;
-  title: string;
-  posterUrl: string;
-  backdropUrl: string;
-  duration: string;
-  genre: string[];
-  releaseDate: string;
-  status: string;
-  description: string;
-  price: string;
-  director: string;
-  cast: string[];
-  rating: number;
-  trailer: string;
-}
 
 const Movies: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -43,13 +25,13 @@ const Movies: React.FC = () => {
     return () => clearTimeout(t);
   }, [searchQuery]);
 
-  const params: Record<string, string> = {};
+  const params: MovieQuery = {};
   if (activeFilter === "top_rated") params.sort = "rating";
-  else if (activeFilter) params.status = activeFilter;
+  else if (activeFilter === "active" || activeFilter === "upcoming") params.status = activeFilter;
   if (activeGenre !== "All") params.genre = activeGenre;
   if (debouncedSearch) params.search = debouncedSearch;
 
-  const moviesQuery = useMoviePages<Movie>(params);
+  const moviesQuery = useMoviePages(params);
   const { items: movies, total } = flattenPages(moviesQuery.data);
   const hasMore = Boolean(moviesQuery.hasNextPage);
   const loading = moviesQuery.isPending;
@@ -125,17 +107,17 @@ const Movies: React.FC = () => {
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
           {filteredMovies.map((movie) => (
-            <Link key={movie._id} to={`/movies/${movie._id}`} className="block">
-              <MovieCard 
+            // MovieCard links to the movie itself; wrapping it in another link would nest <a> elements.
+            <MovieCard
+                key={movie._id}
                 id={movie._id}
                 title={movie.title}
                 posterUrl={movie.posterUrl}
                 releaseDate={movie.releaseDate}
                 duration={movie.duration}
-                genre={Array.isArray(movie.genre) ? movie.genre[0] : movie.genre}
+                genre={movie.genre[0] ?? ""}
                 price={movie.price}
               />
-            </Link>
           ))}
           </div>
           {hasMore && (

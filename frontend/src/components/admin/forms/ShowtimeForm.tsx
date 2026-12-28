@@ -33,19 +33,6 @@ import { Calendar as CalendarComponent } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { useShowtimeFormOptions } from "@/hooks/queries";
 
-// Types for movies and theaters
-interface Movie {
-  _id: string;
-  title: string;
-}
-
-interface Theater {
-  _id: string;
-  name: string;
-  screens: number;
-  totalSeats: number;
-}
-
 const showtimeSchema = z.object({
   movieId: z.string().min(1, "Movie is required"),
   theaterId: z.string().min(1, "Theater is required"),
@@ -74,7 +61,7 @@ const ShowtimeForm: React.FC<ShowtimeFormProps> = ({
 }) => {
   const [selectedTheaterId, setSelectedTheaterId] = useState<string>(defaultValues?.theaterId || "");
   // Movies and theaters for the selects, shared by every open form (cached).
-  const optionsQuery = useShowtimeFormOptions<Movie, Theater>();
+  const optionsQuery = useShowtimeFormOptions();
   const movies = optionsQuery.data?.movies ?? [];
   const theaters = optionsQuery.data?.theaters ?? [];
   const isLoading = optionsQuery.isPending;

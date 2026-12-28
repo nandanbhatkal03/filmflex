@@ -4,76 +4,35 @@ import { Button } from "@/components/ui/button";
 import MovieCard from "@/components/movies/MovieCard";
 import { Search, IndianRupee, Loader2 } from "lucide-react";
 import { useHome } from "@/hooks/queries";
+import type { Movie } from "@/types/api.generated";
 
-// Import MovieCardProps type from the MovieCard component
-interface MovieCardProps {
-  id: string;
-  title: string;
-  posterUrl: string;
-  releaseDate: string;
-  duration: string;
-  genre: string;
-  price?: string;
-}
-
-interface Movie {
-  _id: string;
-  id?: string; // For compatibility with existing code
-  title: string;
-  posterUrl: string;
-  releaseDate: string | Date;
-  duration: string;
-  genre: string[] | string;
-  price: string;
-  status?: string;
-  isFeatured?: boolean;
-}
-
-interface Promo {
-  id: string;
-  title: string;
-  description: string;
-  imageUrl: string;
-  code: string;
-  discount: number;
-}
-
-interface HomeData {
-  featuredMovies: Movie[];
-  nowPlayingMovies: Movie[];
-  genres: string[];
-  promos: Promo[];
-}
-
-const toCard = (movie: Movie, firstGenreOnly: boolean): Movie => ({
-  id: movie._id, // Ensure id is available for the key prop
-  _id: movie._id,
-  title: movie.title,
-  posterUrl: movie.posterUrl,
-  releaseDate: movie.releaseDate,
-  duration: movie.duration,
-  // MovieCard expects one genre; the now-playing filter needs all of them
-  genre: firstGenreOnly && Array.isArray(movie.genre) ? movie.genre[0] : movie.genre,
-  price: movie.price,
-});
+/** A movie as a card (the card shows the first genre). */
+const card = (movie: Movie) => (
+  <MovieCard
+    key={movie._id}
+    id={movie._id}
+    title={movie.title}
+    posterUrl={movie.posterUrl}
+    releaseDate={movie.releaseDate}
+    duration={movie.duration}
+    genre={movie.genre[0] ?? ''}
+    price={movie.price}
+  />
+);
 
 const Index: React.FC = () => {
   const [activeGenre, setActiveGenre] = useState("All");
   // Live updates (new movies, promos, shows) refresh this query in place; see LiveQuerySync.
-  const { data, isPending: loading, isError } = useHome<HomeData>();
+  const { data, isPending: loading, isError } = useHome();
   const error = isError ? 'Failed to load home page data. Please try again later.' : null;
 
-  const featuredMovies = useMemo(() => (data?.featuredMovies ?? []).map((m) => toCard(m, true)), [data]);
-  const nowPlayingMovies = useMemo(() => (data?.nowPlayingMovies ?? []).map((m) => toCard(m, false)), [data]);
+  const featuredMovies = data?.featuredMovies ?? [];
   const genres = data?.genres ?? ["All"];
   const promos = data?.promos ?? [];
-  const filteredMovies = useMemo(
-    () =>
-      activeGenre === "All"
-        ? nowPlayingMovies
-        : nowPlayingMovies.filter((movie) => (Array.isArray(movie.genre) ? movie.genre.includes(activeGenre) : movie.genre === activeGenre)),
-    [activeGenre, nowPlayingMovies],
-  );
+  const filteredMovies = useMemo(() => {
+    const nowPlaying = data?.nowPlayingMovies ?? [];
+    return activeGenre === "All" ? nowPlaying : nowPlaying.filter((movie) => movie.genre.includes(activeGenre));
+  }, [activeGenre, data]);
 
   // Show loading state
   if (loading) {
@@ -155,18 +114,7 @@ const Index: React.FC = () => {
         
         <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
           {featuredMovies.length > 0 ? (
-            featuredMovies.map((movie) => (
-              <MovieCard 
-                key={movie.id} 
-                id={movie.id}
-                title={movie.title}
-                posterUrl={movie.posterUrl}
-                releaseDate={typeof movie.releaseDate === 'string' ? movie.releaseDate : new Date(movie.releaseDate).getFullYear().toString()}
-                duration={movie.duration}
-                genre={typeof movie.genre === 'string' ? movie.genre : movie.genre[0]}
-                price={movie.price}
-              />
-            ))
+            featuredMovies.map(card)
           ) : (
             <div className="col-span-4 text-center py-8">
               <p className="text-gray-400">No featured movies available at the moment.</p>
@@ -222,18 +170,7 @@ const Index: React.FC = () => {
         
         <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
           {filteredMovies.length > 0 ? (
-            filteredMovies.map((movie) => (
-              <MovieCard 
-                key={movie.id} 
-                id={movie.id}
-                title={movie.title}
-                posterUrl={movie.posterUrl}
-                releaseDate={typeof movie.releaseDate === 'string' ? movie.releaseDate : new Date(movie.releaseDate).getFullYear().toString()}
-                duration={movie.duration}
-                genre={typeof movie.genre === 'string' ? movie.genre : movie.genre[0]}
-                price={movie.price}
-              />
-            ))
+            filteredMovies.map(card)
           ) : (
             <div className="col-span-4 text-center py-8">
               <p className="text-gray-400">No movies available for this genre.</p>

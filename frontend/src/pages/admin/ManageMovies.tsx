@@ -1,5 +1,5 @@
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Card,
   CardContent,
@@ -12,15 +12,12 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { 
   Search,
-  Filter,
   Edit,
   Trash,
   Plus,
-  Film,
   Calendar,
   Clock,
   IndianRupee,
-  Play,
   Loader2
 } from "lucide-react";
 import { adminMoviesAPI, apiErrorMessage } from "@/utils/api";
@@ -38,25 +35,7 @@ import {
 import MovieDialog from "@/components/admin/dialogs/MovieDialog";
 import DeleteConfirmationDialog from "@/components/admin/dialogs/DeleteConfirmationDialog";
 import { MovieFormData } from "@/components/admin/forms/MovieForm";
-
-interface Movie {
-  _id: string;
-  title: string;
-  posterUrl: string;
-  backdropUrl: string;
-  duration: string;
-  genre: string[];
-  releaseDate: Date;
-  status: "active" | "upcoming" | "archived";
-  description: string;
-  price: string;
-  director: string;
-  cast: string[];
-  rating: number;
-  trailer?: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
+import type { Movie, MovieBody, MovieUpdateBody } from "@/types/api.generated";
 
 const ManageMovies: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -73,19 +52,8 @@ const ManageMovies: React.FC = () => {
   }, [searchTerm]);
 
   // Live: movie changes invalidate this query (LiveQuerySync).
-  const moviesQuery = useAdminMoviePages<Movie>(search);
-  const { items: rawMovies, total } = flattenPages(moviesQuery.data);
-  // The table formats dates from Date objects.
-  const movies = useMemo(
-    () =>
-      rawMovies.map((movie) => ({
-        ...movie,
-        releaseDate: new Date(movie.releaseDate),
-        createdAt: new Date(movie.createdAt),
-        updatedAt: new Date(movie.updatedAt),
-      })),
-    [rawMovies],
-  );
+  const moviesQuery = useAdminMoviePages(search);
+  const { items: movies, total } = flattenPages(moviesQuery.data);
   const hasMore = Boolean(moviesQuery.hasNextPage);
   const isLoading = moviesQuery.isPending;
   const loadingMore = moviesQuery.isFetchingNextPage;
@@ -94,8 +62,8 @@ const ManageMovies: React.FC = () => {
 
   // A movie change shows up in every list, the home page and showtime listings.
   const changed = [qk.movies.all, qk.home, qk.showtimes.all, qk.admin.all];
-  const createMovie = useInvalidatingMutation((movie: object) => adminMoviesAPI.create(movie), changed);
-  const updateMovie = useInvalidatingMutation(({ id, movie }: { id: string; movie: object }) => adminMoviesAPI.update(id, movie), changed);
+  const createMovie = useInvalidatingMutation((movie: MovieBody) => adminMoviesAPI.create(movie), changed);
+  const updateMovie = useInvalidatingMutation(({ id, movie }: { id: string; movie: MovieUpdateBody }) => adminMoviesAPI.update(id, movie), changed);
   const deleteMovie = useInvalidatingMutation((id: string) => adminMoviesAPI.delete(id), changed);
   const isSubmitting = createMovie.isPending || updateMovie.isPending || deleteMovie.isPending;
   
@@ -118,13 +86,13 @@ const ManageMovies: React.FC = () => {
     try {
       
       // Prepare movie data for API
-      const movieData = {
+      const movieData: MovieBody = {
         title: data.title,
         posterUrl: data.posterUrl,
         backdropUrl: data.posterUrl, // Using posterUrl as backdropUrl for simplicity
         duration: data.duration,
-        genre: [data.genre], // Convert string to array for backend
-        releaseDate: data.releaseDate,
+        genre: data.genre, // "Drama, Action": the API splits it
+        releaseDate: data.releaseDate.toISOString(),
         status: data.status,
         description: data.description,
         price: data.price,
@@ -147,20 +115,16 @@ const ManageMovies: React.FC = () => {
       if (!selectedMovie) return;
       
       
-      // Prepare movie data for API
-      const movieData = {
+      // Only the fields the form edits; the rest of the movie stays as it is.
+      const movieData: MovieUpdateBody = {
         title: data.title,
         posterUrl: data.posterUrl,
-        backdropUrl: selectedMovie.backdropUrl,
         duration: data.duration,
-        genre: Array.isArray(data.genre) ? data.genre : [data.genre], // Ensure genre is an array
-        releaseDate: data.releaseDate,
+        genre: data.genre, // every genre, comma-separated
+        releaseDate: data.releaseDate.toISOString(),
         status: data.status,
         description: data.description,
         price: data.price,
-        director: selectedMovie.director,
-        cast: selectedMovie.cast,
-        rating: selectedMovie.rating
       };
       
       await updateMovie.mutateAsync({ id: selectedMovie._id, movie: movieData });
@@ -227,12 +191,26 @@ const ManageMovies: React.FC = () => {
               />
             </div>
             
-            <Button variant="outline" className="w-full sm:w-auto">
-              <Filter className="mr-2 h-4 w-4" />
-              Filter
-            </Button>
           </div>
           
+          {isLoading ? (
+            <div className="flex justify-center items-center py-12" role="status">
+              <Loader2 className="h-8 w-8 animate-spin text-filmflex-primary-text" aria-hidden="true" />
+              <span className="ml-3 text-lg">Loading movies...</span>
+            </div>
+          ) : error ? (
+            <div className="py-12 text-center">
+              <p className="text-red-400">{error}</p>
+              <Button variant="outline" className="mt-4" onClick={() => moviesQuery.refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : filteredMovies.length === 0 ? (
+            <div className="text-center py-12 text-gray-400">
+              <p className="text-lg">No movies found</p>
+              <p className="text-sm">{search ? "Try a different search term" : "Add a movie or import from TMDB to get started"}</p>
+            </div>
+          ) : (
           <div className="rounded-lg border border-white/10 overflow-hidden">
             <Table>
               <TableHeader>
@@ -282,7 +260,7 @@ const ManageMovies: React.FC = () => {
                     <TableCell>
                       <div className="flex items-center">
                         <Calendar className="h-3 w-3 mr-2 text-gray-400" />
-                        {movie.releaseDate.toLocaleDateString()}
+                        {new Date(movie.releaseDate).toLocaleDateString()}
                       </div>
                     </TableCell>
                     <TableCell>
@@ -333,6 +311,7 @@ const ManageMovies: React.FC = () => {
               </TableBody>
             </Table>
           </div>
+          )}
           {hasMore && (
             <div className="mt-4 flex items-center justify-between text-sm text-gray-400">
               <span>Showing {movies.length} of {total} movies</span>
@@ -363,17 +342,7 @@ const ManageMovies: React.FC = () => {
           }}
           onSubmit={handleEditMovie}
           isSubmitting={isSubmitting}
-          movie={{
-            _id: selectedMovie._id,
-            title: selectedMovie.title,
-            posterUrl: selectedMovie.posterUrl,
-            duration: selectedMovie.duration,
-            genre: selectedMovie.genre,
-            releaseDate: new Date(selectedMovie.releaseDate),
-            status: selectedMovie.status,
-            description: selectedMovie.description,
-            price: selectedMovie.price,
-          }}
+          movie={selectedMovie}
           mode="edit"
         />
       )}

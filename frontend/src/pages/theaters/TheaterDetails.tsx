@@ -24,58 +24,14 @@ import { Card } from "@/components/ui/card";
 import { format } from "date-fns";
 import { useTheater, useTheaterShowtimes } from "@/hooks/queries";
 
-// Theater and Showtime interfaces
-interface Theater {
-  _id: string;
-  name: string;
-  location: string;
-  address?: string;
-  phone?: string;
-  email?: string;
-  website?: string;
-  heroImageUrl?: string;
-  imageUrl?: string;
-  rating: number;
-  features?: string[];
-  description: string;
-  distance?: string;
-  screens: number;
-  totalSeats: number;
-  established?: string;
-  openHours: {
-    weekday: string;
-    weekend: string;
-  };
-  amenities: string[];
-  status: string;
-}
-
-interface MovieShowtime {
-  movie: {
-    _id: string;
-    title: string;
-    posterUrl: string;
-    duration: number;
-    genre: string[];
-    rating: number;
-  };
-  times: {
-    id: string;
-    time: string;
-    screen: string;
-    price: number;
-  }[];
-}
-
-
 const TheaterDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("overview");
-  const [date, setDate] = useState<Date>(new Date());
+  const [date] = useState<Date>(() => new Date()); // shows for today
   // Theater, show and seat-count changes arrive live (LiveQuerySync invalidates these queries).
-  const theaterQuery = useTheater<Theater>(id);
-  const showtimesQuery = useTheaterShowtimes<MovieShowtime[]>(id, format(date, 'yyyy-MM-dd'));
+  const theaterQuery = useTheater(id);
+  const showtimesQuery = useTheaterShowtimes(id, format(date, 'yyyy-MM-dd'));
   const theater = theaterQuery.data ?? null;
   const showtimes = showtimesQuery.data ?? [];
   const loading = theaterQuery.isPending || showtimesQuery.isPending;

@@ -4,9 +4,7 @@ import { Input } from "@/components/ui/input";
 import { 
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -16,47 +14,12 @@ import {
   PopoverContent, 
   PopoverTrigger 
 } from "@/components/ui/popover";
-import { addDays, format, isSameDay, parseISO } from "date-fns";
+import { format } from "date-fns";
 import { CalendarIcon, Loader2, Search } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { useAvailableDates, useGroupedShowtimes, useTheaters } from "@/hooks/queries";
-
-// Define interfaces for the data types
-interface Theater {
-  _id: string;
-  name: string;
-  location: string;
-}
-
-interface Movie {
-  _id: string;
-  title: string;
-  posterUrl: string;
-  duration: string;
-  genre: string[];
-  rating: number;
-}
-
-interface ShowtimeTime {
-  id: string;
-  time: string;
-  screen: string;
-  price: string;
-  availableSeats: number;
-  date: string;
-}
-
-interface MovieShowtime {
-  movie: Movie;
-  times: ShowtimeTime[];
-}
-
-interface TheaterShowtimes {
-  theater: Theater;
-  movies: MovieShowtime[];
-}
+import type { ShowtimeQuery, TheaterShowtimes } from "@/types/api.generated";
 
 const Showtimes: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -65,23 +28,20 @@ const Showtimes: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
 
   // Show, theater and seat-count changes arrive live (LiveQuerySync invalidates these queries).
-  const theaters = useTheaters<Theater>({ status: 'active' }).data ?? [];
+  const theaters = useTheaters({ status: 'active' }).data ?? [];
   const availableDates = useAvailableDates().data ?? [];
-  const groupedParams: Record<string, string> = { date: format(selectedDate, 'yyyy-MM-dd') };
+  const groupedParams: ShowtimeQuery = { date: format(selectedDate, 'yyyy-MM-dd') };
   if (selectedTheater) groupedParams.theaterId = selectedTheater;
-  const groupedQuery = useGroupedShowtimes<{ theater: Theater; movies: MovieShowtime[] }>(groupedParams);
+  const groupedQuery = useGroupedShowtimes(groupedParams);
   const loading = groupedQuery.isPending;
   const error = groupedQuery.isError ? "Failed to load showtimes. Please try again later." : "";
 
   // The title search filters what is loaded; it needs no request.
   const showtimesByTheater = useMemo(() => {
-    const map: Record<string, { theater: Theater; movies: MovieShowtime[] }> = {};
+    const map: Record<string, TheaterShowtimes> = {};
     const needle = searchQuery.toLowerCase();
     for (const item of groupedQuery.data ?? []) {
-      if (!item.theater || !item.theater._id) continue; // skip items with missing theater data
-      const movies = (item.movies || []).filter(
-        (ms) => ms?.movie?.title && (!needle || ms.movie.title.toLowerCase().includes(needle)),
-      );
+      const movies = item.movies.filter((ms) => !needle || ms.movie.title.toLowerCase().includes(needle));
       map[item.theater._id] = { theater: item.theater, movies };
     }
     return map;

@@ -17,7 +17,6 @@ import {
   Plus,
   Users,
   MapPin,
-  Calendar,
   Loader2,
   AlertTriangle,
 } from "lucide-react";
@@ -36,34 +35,7 @@ import { adminTheatersAPI, apiErrorMessage } from "@/utils/api";
 import { useAdminTheaters, useInvalidatingMutation } from "@/hooks/queries";
 import { qk } from "@/hooks/query-keys";
 import { statusOf } from "@/lib/query-client";
-
-interface Theater {
-  _id: string;
-  name: string;
-  location: string;
-  screens: number;
-  totalSeats: number;
-  basePrice?: number;
-  status: "active" | "maintenance" | "closed";
-  description?: string;
-  amenities?: string[];
-  established?: string;
-  rating?: number;
-  features?: string[];
-  imageUrl?: string;
-  heroImageUrl?: string;
-  openHours?: {
-    weekday: string;
-    weekend: string;
-  };
-  phone?: string;
-  email?: string;
-  website?: string;
-  address?: string;
-  distance?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}
+import type { Theater, TheaterBody, TheaterUpdateBody } from "@/types/api.generated";
 
 const ManageTheaters: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -72,7 +44,7 @@ const ManageTheaters: React.FC = () => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [selectedTheater, setSelectedTheater] = useState<Theater | null>(null);
   // Live: theater changes invalidate this query (LiveQuerySync).
-  const theatersQuery = useAdminTheaters<Theater>();
+  const theatersQuery = useAdminTheaters();
   const theaters = theatersQuery.data ?? [];
   const isLoading = theatersQuery.isPending;
   const error = theatersQuery.isError
@@ -83,8 +55,8 @@ const ManageTheaters: React.FC = () => {
 
   // A theater change affects theater pages, showtime listings (names) and the dashboard.
   const changed = [qk.theaters.all, qk.showtimes.all, qk.admin.all];
-  const createTheater = useInvalidatingMutation((theater: object) => adminTheatersAPI.create(theater), changed);
-  const updateTheater = useInvalidatingMutation(({ id, theater }: { id: string; theater: object }) => adminTheatersAPI.update(id, theater), changed);
+  const createTheater = useInvalidatingMutation((theater: TheaterBody) => adminTheatersAPI.create(theater), changed);
+  const updateTheater = useInvalidatingMutation(({ id, theater }: { id: string; theater: TheaterUpdateBody }) => adminTheatersAPI.update(id, theater), changed);
   const deleteTheater = useInvalidatingMutation((id: string) => adminTheatersAPI.delete(id), changed);
   const isSubmitting = createTheater.isPending || updateTheater.isPending || deleteTheater.isPending;
   
@@ -109,8 +81,7 @@ const ManageTheaters: React.FC = () => {
   const handleAddTheater = async (data: TheaterFormData) => {
     try {
       
-      // Prepare the data for the API
-      const theaterData = {
+      const theaterData: TheaterBody = {
         name: data.name,
         location: data.location,
         screens: parseInt(data.screens),
@@ -136,8 +107,7 @@ const ManageTheaters: React.FC = () => {
     try {
       
       if (selectedTheater) {
-        // Prepare the data for the API
-        const theaterData = {
+        const theaterData: TheaterUpdateBody = {
           name: data.name,
           location: data.location,
           screens: parseInt(data.screens),
@@ -155,7 +125,7 @@ const ManageTheaters: React.FC = () => {
         setSelectedTheater(null);
         toast.success("Theater updated successfully!");
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error updating theater:", error);
       toast.error(apiErrorMessage(error, "Failed to update theater"));
     }
