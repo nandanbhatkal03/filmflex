@@ -1,15 +1,14 @@
 {
   "name": "filmflex-e2e",
   "private": true,
-  "description": "Browser end-to-end test of the FilmFlex booking flow, and an accessibility scan (uses your installed Chrome)",
+  "description": "Playwright browser tests of FilmFlex: the booking flow with Stripe test-mode Checkout, and an accessibility and mobile scan",
   "scripts": {
-    "test": "node booking-flow.cjs",
-    "a11y": "node a11y.cjs"
-  },
-  "dependencies": {
-    "puppeteer-core": "^24.0.0"
+    "test": "playwright test --project=booking",
+    "a11y": "playwright test --project=a11y",
+    "report": "playwright show-report"
   },
   "devDependencies": {
-    "axe-core": "^4.14.1"
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1"
   }
 }

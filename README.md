@@ -269,14 +269,16 @@ The tests cover:
 - TMDB import against a fake TMDB (field mapping, re-imports keep admin choices, duplicates adopted, bad keys);
 - API contracts: every route's success response is checked against its strict schema (a missing, renamed, mistyped or leaked field fails), error bodies share one shape, every route in `src/routes` has a contract, and the frontend's generated types are up to date.
 
-Frontend checks (TypeScript strict mode; `any` is a lint error):
+Frontend checks (TypeScript strict mode; `any` is a lint error) and unit tests ([Vitest](https://vitest.dev), no server needed):
 
 ```bash
 cd frontend
-npm run typecheck && npm run lint && npm run build
+npm run typecheck && npm run lint && npm test && npm run build
 ```
 
-**Browser end-to-end test** (`e2e/`). It drives your installed Chrome, headless, through the real app and Stripe's real test-mode Checkout page:
+The unit tests cover the API client (CSRF token handling, admin scope, expired sessions, pagination headers, error messages, all against a fake server), the booking rules (the 2-hour cancellation cutoff, the result of a Stripe checkout), the per-tab booking session, the price preview and page flattening.
+
+**Browser end-to-end test** (`e2e/`, [Playwright](https://playwright.dev)). It drives your installed Chrome, headless, through the real app and Stripe's real test-mode Checkout page:
 1. Register, log in, open a movie, pick a showtime and two seats.
 2. Check the total (tickets + 5% fee), pay on Stripe with the test card `4242 4242 4242 4242`, and wait for the webhook to confirm.
 3. Check the confirmation page, then cancel from the profile and wait for the full refund.
@@ -286,12 +288,15 @@ Meanwhile, a second customer's browser checks that the seats show as held, booke
 ```bash
 cd e2e
 npm install
-npm test        # set CHROME_PATH if Chrome isn't in the default location
+npm test        # PW_CHANNEL=chromium uses Playwright's own browser (npx playwright install chromium)
+npm run report  # the HTML report, with a trace and screenshot of any failure
 ```
+
+Each of the 16 checks is a named step in the output. The test is local-only: it needs `stripe listen` and makes real test-mode payments, so CI does not run it.
 
 It creates real test-mode payments and refunds in your Stripe sandbox, and two `e2e_`/`watch_` users in your database per run.
 
-**Accessibility and mobile scan** (`e2e/a11y.cjs`). It opens 22 pages as a guest, a customer and the admin, and runs [axe-core](https://github.com/dequelabs/axe-core) (WCAG 2.1 A and AA rules) on each. It also fails a page that scrolls sideways on a 375 px phone screen or throws a JavaScript error. It needs the backend, the frontend and the admin account from `backend/.env`:
+**Accessibility and mobile scan** (`e2e/tests/a11y.spec.ts`). It opens 22 pages as a guest, a customer and the admin, and runs [axe-core](https://github.com/dequelabs/axe-core) (WCAG 2.1 A and AA rules) on each, one test per page. A serious or critical violation fails the page; the inside of the embedded YouTube trailer player is YouTube's markup and is left out. It also fails a page that scrolls sideways on a 375 px phone screen or throws a JavaScript error. It needs the backend, the frontend and the admin account from `backend/.env`:
 
 ```bash
 cd e2e
@@ -402,7 +407,7 @@ frontend/
   src/hooks/              queries.ts (TanStack Query hooks for every read), query-keys.ts
   src/components/LiveQuerySync.tsx   invalidates cached queries when the server reports a change
   src/lib/                query-client.ts, booking-session.ts (seat hold and checkout handoff between pages)
-e2e/                      booking-flow.cjs (browser + Stripe test), a11y.cjs (axe-core and mobile scan)
+e2e/tests/                Playwright: booking-flow.spec.ts (browser + Stripe test), a11y.spec.ts (axe-core and mobile scan)
 ```
 
 ---
