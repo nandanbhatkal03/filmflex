@@ -83,7 +83,7 @@ const ForgotPassword: React.FC = () => {
             Try again with a different email
           </Button>
           <div className="mt-4">
-            <Link to="/login" className="text-filmflex-primary-text hover:underline">
+            <Link to="/login" className="text-filmflex-primary-text underline underline-offset-2 hover:decoration-2">
               Back to Sign in
             </Link>
           </div>
@@ -131,7 +131,7 @@ const ForgotPassword: React.FC = () => {
           <div className="mt-6 text-center">
             <p className="text-gray-400">
               Remember your password?{" "}
-              <Link to="/login" className="text-filmflex-primary-text hover:underline">
+              <Link to="/login" className="text-filmflex-primary-text underline underline-offset-2 hover:decoration-2">
                 Back to Sign in
               </Link>
             </p>

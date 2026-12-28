@@ -35,7 +35,7 @@ const MovieDetails: React.FC = () => {
     return (
       <div className="text-center py-20">
         <h1 className="text-2xl font-bold text-white mb-4">{error || "Movie Not Found"}</h1>
-        <Link to="/movies" className="text-filmflex-primary-text hover:underline">
+        <Link to="/movies" className="text-filmflex-primary-text underline underline-offset-2 hover:decoration-2">
           Back to Movies
         </Link>
       </div>

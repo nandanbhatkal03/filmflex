@@ -171,7 +171,7 @@ const Register: React.FC = () => {
       <div className="mt-6 text-center">
         <p className="text-gray-400">
           Already have an account?{" "}
-          <Link to="/login" className="text-filmflex-primary-text hover:underline">
+          <Link to="/login" className="text-filmflex-primary-text underline underline-offset-2 hover:decoration-2">
             Sign in
           </Link>
         </p>

@@ -272,7 +272,7 @@ const Profile: React.FC = () => {
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-white/5">
-                            <Link to={`/confirmation/${booking.confirmationCode}`} className="text-sm text-filmflex-primary-text hover:underline">
+                            <Link to={`/confirmation/${booking.confirmationCode}`} className="text-sm text-filmflex-primary-text underline underline-offset-2 hover:decoration-2">
                               View ticket ({booking.confirmationCode})
                             </Link>
                             {canCancel(booking) && (

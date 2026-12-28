@@ -142,7 +142,7 @@ const Login: React.FC = () => {
                   {!isAdmin && (
                     <Link 
                       to="/forgot-password" 
-                      className="text-sm text-filmflex-primary-text hover:underline"
+                      className="text-sm text-filmflex-primary-text underline underline-offset-2 hover:decoration-2"
                     >
                       Forgot password?
                     </Link>
@@ -182,7 +182,7 @@ const Login: React.FC = () => {
         <div className="mt-6 text-center">
           <p className="text-gray-400">
             Don't have an account?{" "}
-            <Link to="/register" className="text-filmflex-primary-text hover:underline">
+            <Link to="/register" className="text-filmflex-primary-text underline underline-offset-2 hover:decoration-2">
               Sign up
             </Link>
           </p>
