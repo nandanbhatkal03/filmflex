@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import MovieCard from "@/components/movies/MovieCard";
 import { moviesAPI } from "@/utils/api";
 import { useLiveRefresh } from "@/hooks/use-live-refresh";
+import { usePagedList } from "@/hooks/use-paged-list";
 import { Loader2 } from "lucide-react";
 // Available filters
 const filters = [
@@ -36,41 +37,28 @@ const Movies: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeGenre, setActiveGenre] = useState("All");
   const [activeFilter, setActiveFilter] = useState("active");
-  const [movies, setMovies] = useState<Movie[]>([]);
   const [genres, setGenres] = useState<string[]>(["All"]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const { tick, isLiveUpdate } = useLiveRefresh(["movie"]);
-  
-  // Fetch movies and genres from API
+
+  // Search runs on the server (so it covers every page), 300 ms after typing stops.
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
-    const quiet = isLiveUpdate();
-    const fetchMovies = async () => {
-      try {
-        if (!quiet) setLoading(true);
-        const params: any = {};
-        
-        if (activeFilter && activeFilter !== "top_rated") {
-          params.status = activeFilter;
-        }
-        
-        if (activeGenre !== "All") {
-          params.genre = activeGenre;
-        }
-        
-        const moviesData = await moviesAPI.getAll(params);
-        setMovies(moviesData);
-        setError("");
-      } catch (err) {
-        console.error("Error fetching movies:", err);
-        if (!quiet) setError("Failed to load movies. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    fetchMovies();
-  }, [activeFilter, activeGenre, tick]);
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  const params: Record<string, string> = {};
+  if (activeFilter === "top_rated") params.sort = "rating";
+  else if (activeFilter) params.status = activeFilter;
+  if (activeGenre !== "All") params.genre = activeGenre;
+  if (debouncedSearch) params.search = debouncedSearch;
+
+  const { items: movies, total, hasMore, loading, loadingMore, error: loadError, loadMore } = usePagedList<Movie>(
+    (page) => moviesAPI.getPage<Movie>(page, params),
+    JSON.stringify(params),
+    { tick, isLiveUpdate },
+  );
+  const error = loadError ? "Failed to load movies. Please try again later." : "";
   
   // Fetch genres
   useEffect(() => {
@@ -86,10 +74,7 @@ const Movies: React.FC = () => {
     fetchGenres();
   }, [tick]);
   
-  // Filter movies based on search query
-  const filteredMovies = movies.filter(movie => {
-    return movie.title.toLowerCase().includes(searchQuery.toLowerCase());
-  });
+  const filteredMovies = movies;
 
   return (
     <div className="max-w-6xl mx-auto py-8">
@@ -152,7 +137,8 @@ const Movies: React.FC = () => {
           <p className="text-gray-400">{error}</p>
         </div>
       ) : filteredMovies.length > 0 ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
           {filteredMovies.map((movie) => (
             <Link key={movie._id} to={`/movies/${movie._id}`} className="block">
               <MovieCard 
@@ -166,7 +152,16 @@ const Movies: React.FC = () => {
               />
             </Link>
           ))}
-        </div>
+          </div>
+          {hasMore && (
+            <div className="mt-8 flex flex-col items-center gap-2">
+              <p className="text-sm text-gray-400">Showing {movies.length} of {total} movies</p>
+              <Button variant="outline" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading...</> : "Load more"}
+              </Button>
+            </div>
+          )}
+        </>
       ) : (
         <div className="bg-filmflex-dark/60 rounded-lg p-8 border border-white/10 text-center">
           <h3 className="text-xl font-medium text-white mb-2">No movies found</h3>

@@ -61,6 +61,8 @@ interface Showtime {
   updatedAt: string;
 }
 
+const PAGE_SIZE = 50;
+
 const ManageShowtimes: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
@@ -72,6 +74,18 @@ const ManageShowtimes: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>("");
   const { tick, isLiveUpdate } = useLiveRefresh(["showtime", "availability", "movie", "theater"]);
+  // The API pages and searches showtimes (there are hundreds once the schedule runs).
+  const [page, setPage] = useState(1);
+  const [pageInfo, setPageInfo] = useState({ total: 0, totalPages: 1 });
+  const [search, setSearch] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch(searchTerm.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
   
   // Fetch showtimes from the backend
   useEffect(() => {
@@ -88,9 +102,11 @@ const ManageShowtimes: React.FC = () => {
           return;
         }
         
-        const data = await adminShowtimesAPI.getAll();
-        if (Array.isArray(data)) {
-          setShowtimes(data);
+        const result = await adminShowtimesAPI.getPage<Showtime>(page, search ? { search } : {}, PAGE_SIZE);
+        if (Array.isArray(result.items)) {
+          setShowtimes(result.items);
+          setPageInfo({ total: result.total, totalPages: result.totalPages });
+          if (page > result.totalPages) setPage(result.totalPages); // e.g. the last row of the last page was deleted
           setError("");
         } else {
           setShowtimes([]);
@@ -112,7 +128,7 @@ const ManageShowtimes: React.FC = () => {
     };
 
     fetchShowtimes();
-  }, [tick]);
+  }, [tick, page, search, reloadKey]);
 
   const getStatusBadgeClass = (status?: string) => {
     if (!status) return 'bg-gray-500/20 text-gray-500';
@@ -131,10 +147,7 @@ const ManageShowtimes: React.FC = () => {
     }
   };
 
-  const filteredShowtimes = showtimes.filter(showtime =>
-    showtime.movieId?.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    showtime.theaterId?.name?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredShowtimes = showtimes; // filtered by the API (search covers every page)
 
   const toPayload = (data: ShowtimeFormData) => ({
     movieId: data.movieId,
@@ -148,7 +161,7 @@ const ManageShowtimes: React.FC = () => {
     status: data.status,
   });
 
-  const reload = async () => setShowtimes(await adminShowtimesAPI.getAll());
+  const reload = async () => setReloadKey((k) => k + 1);
 
   const handleAddShowtime = async (data: ShowtimeFormData) => {
     try {
@@ -355,6 +368,24 @@ const ManageShowtimes: React.FC = () => {
                 ))}
               </TableBody>
             </Table>
+          )}
+          {!isLoading && !error && pageInfo.total > 0 && (
+            <nav className="mt-4 flex items-center justify-between text-sm text-gray-400" aria-label="Showtime pages">
+              <span>
+                {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, pageInfo.total)} of {pageInfo.total} showtimes
+              </span>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                  Previous
+                </Button>
+                <span aria-live="polite">
+                  Page {page} of {pageInfo.totalPages}
+                </span>
+                <Button variant="outline" size="sm" disabled={page >= pageInfo.totalPages} onClick={() => setPage((p) => p + 1)}>
+                  Next
+                </Button>
+              </div>
+            </nav>
           )}
         </CardContent>
       </Card>

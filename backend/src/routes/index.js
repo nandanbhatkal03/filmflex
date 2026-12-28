@@ -71,7 +71,7 @@ showtimesRouter.post('/:id/reserve-seats', protect, idParams, validate({ body: v
 
 // ---------- /bookings ----------
 const bookingsRouter = express.Router();
-bookingsRouter.get('/', protect, bookings.listMine);
+bookingsRouter.get('/', protect, validate({ query: v.pageOnlyQuery }), bookings.listMine);
 bookingsRouter.post('/quote', optionalAuth, validate({ body: v.quoteBody }), bookings.quote);
 bookingsRouter.post('/pending', protect, validate({ body: v.createBooking }), bookings.createPending);
 bookingsRouter.post('/', protect, validate({ body: v.createBooking }), bookings.createPending);

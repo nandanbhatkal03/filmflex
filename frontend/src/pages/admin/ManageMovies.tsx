@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { adminMoviesAPI } from "@/utils/api";
 import { useLiveRefresh } from "@/hooks/use-live-refresh";
+import { usePagedList } from "@/hooks/use-paged-list";
 import CatalogSyncButton from "@/components/admin/CatalogSyncButton";
 import {
   Table,
@@ -64,40 +65,42 @@ const ManageMovies: React.FC = () => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [movies, setMovies] = useState<Movie[]>([]);
   const { tick, isLiveUpdate } = useLiveRefresh(["movie"]);
-  
-  // Fetch movies from the API
+
+  // Search runs on the API (title or genre), so it covers movies not loaded yet.
+  const [search, setSearch] = useState("");
   useEffect(() => {
-    const quiet = isLiveUpdate();
-    const fetchMovies = async () => {
-      try {
-        if (!quiet) setIsLoading(true);
-        setError(null);
-        const data = await adminMoviesAPI.getAll();
-        
-        // Convert string dates to Date objects
-        const formattedMovies = data.map((movie: any) => ({
+    const t = setTimeout(() => setSearch(searchTerm.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+
+  const {
+    items: movies,
+    setItems: setMovies,
+    total,
+    hasMore,
+    loading: isLoading,
+    loadingMore,
+    error: loadError,
+    loadMore,
+  } = usePagedList<Movie>(
+    async (page) => {
+      const result = await adminMoviesAPI.getPage<Movie>(page, search ? { search } : {});
+      // Convert string dates to Date objects
+      return {
+        ...result,
+        items: result.items.map((movie) => ({
           ...movie,
           releaseDate: new Date(movie.releaseDate),
           createdAt: new Date(movie.createdAt),
-          updatedAt: new Date(movie.updatedAt)
-        }));
-        
-        setMovies(formattedMovies);
-      } catch (err) {
-        console.error('Error fetching movies:', err);
-        if (quiet) return; // keep the list shown; the next update will retry
-        setError('Failed to load movies. Please try again.');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    
-    fetchMovies();
-  }, [tick]);
+          updatedAt: new Date(movie.updatedAt),
+        })),
+      };
+    },
+    search,
+    { tick, isLiveUpdate },
+  );
+  const error = loadError ? 'Failed to load movies. Please try again.' : null;
   
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
@@ -112,12 +115,7 @@ const ManageMovies: React.FC = () => {
     }
   };
   
-  const filteredMovies = movies.filter(movie =>
-    movie.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (Array.isArray(movie.genre) && movie.genre.some(g => 
-      g.toLowerCase().includes(searchTerm.toLowerCase())
-    ))
-  );
+  const filteredMovies = movies; // filtered by the API
 
   const handleAddMovie = async (data: MovieFormData) => {
     try {
@@ -379,6 +377,14 @@ const ManageMovies: React.FC = () => {
               </TableBody>
             </Table>
           </div>
+          {hasMore && (
+            <div className="mt-4 flex items-center justify-between text-sm text-gray-400">
+              <span>Showing {movies.length} of {total} movies</span>
+              <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? "Loading..." : "Load more"}
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
       

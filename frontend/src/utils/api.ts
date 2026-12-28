@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { type AxiosResponse } from 'axios';
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -105,6 +105,30 @@ api.interceptors.response.use(
   }
 );
 
+/** One page of a list endpoint. The API sends the metadata in X-Total-Count / X-Page / X-Per-Page / X-Total-Pages. */
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  perPage: number;
+  totalPages: number;
+}
+
+const toPage = <T>(response: AxiosResponse<T[]>): Page<T> => {
+  const h = response.headers;
+  const num = (name: string, fallback: number) => {
+    const n = Number(h[name]);
+    return Number.isFinite(n) && h[name] !== undefined ? n : fallback;
+  };
+  return {
+    items: response.data,
+    total: num('x-total-count', response.data.length),
+    page: num('x-page', 1),
+    perPage: num('x-per-page', response.data.length),
+    totalPages: num('x-total-pages', 1),
+  };
+};
+
 /** The server's error message, for toasts. */
 export const apiErrorMessage = (error: any, fallback = 'Something went wrong. Please try again.') =>
   error?.response?.data?.message || fallback;
@@ -205,6 +229,11 @@ export const moviesAPI = {
     const response = await api.get('/movies', { params });
     return response.data;
   },
+
+  /** One page of movies; `search`, `status`, `genre` and `sort` filter on the server. */
+  getPage: async <T,>(page: number, params: Record<string, string | number> = {}, limit = 24) => {
+    return toPage(await api.get<T[]>('/movies', { params: { ...params, page, limit } }));
+  },
   
   getById: async (id: string) => {
     const response = await api.get(`/movies/${id}`);
@@ -302,6 +331,11 @@ export const bookingsAPI = {
     return response.data;
   },
 
+  /** One page of my paid bookings, newest first. */
+  getUserBookingsPage: async <T,>(page: number, limit = 20) => {
+    return toPage(await api.get<T[]>('/bookings', { params: { page, limit } }));
+  },
+
   // Server-calculated price breakdown (the same formula the booking uses)
   getQuote: async (data: { showtimeId: string; seats: string[]; promoCode?: string | null }) => {
     const response = await api.post('/bookings/quote', data);
@@ -358,6 +392,10 @@ export const adminMoviesAPI = {
   getAll: async (params = {}) => {
     const response = await api.get('/movies', { params });
     return response.data;
+  },
+
+  getPage: async <T,>(page: number, params: Record<string, string | number> = {}, limit = 50) => {
+    return toPage(await api.get<T[]>('/movies', { params: { sort: 'newest', ...params, page, limit } }));
   },
   
   getById: async (id: string) => {
@@ -498,6 +536,11 @@ export const adminShowtimesAPI = {
   getAll: async (params = {}) => {
     const response = await api.get('/showtimes', { params: { all: 'true', ...params } });
     return response.data;
+  },
+
+  /** One page of every showtime (past and cancelled included); `search` matches movie title or theater name. */
+  getPage: async <T,>(page: number, params: Record<string, string | number> = {}, limit = 50) => {
+    return toPage(await api.get<T[]>('/showtimes', { params: { all: 'true', ...params, page, limit } }));
   },
   
   getById: async (id: string) => {

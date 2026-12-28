@@ -3,6 +3,8 @@ const Movie = require('../models/Movie');
 const Theater = require('../models/Theater');
 const Booking = require('../models/Booking');
 const ApiError = require('../utils/ApiError');
+const { sendPage } = require('../utils/paginate');
+const { escapeRegex } = require('../utils/format');
 const { localDateString, toInstant, isValidDateString } = require('../utils/time');
 const { seatsPerRowFor } = require('../services/seatService');
 const bookingService = require('../services/bookingService');
@@ -68,6 +70,9 @@ async function listShowtimes(req, res) {
   const filter = showtimeFilter(q);
 
   if (q.grouped === 'true') {
+    // Grouped results are nested by theater, so they are bounded by day instead of by page:
+    // one date (today when none is given).
+    if (!q.date) filter.date = localDateString();
     const theaterFilter = { status: 'active' };
     if (q.theaterId) theaterFilter._id = q.theaterId;
     const theaters = await Theater.find(theaterFilter).select('name location').sort({ name: 1 });
@@ -83,7 +88,13 @@ async function listShowtimes(req, res) {
     return res.json(result);
   }
 
-  res.json(await populated(Showtime.find(filter).sort({ startsAt: 1 })));
+  if (q.search) {
+    // Search by movie title or theater name, in the database, so it works across pages.
+    const rx = { $regex: escapeRegex(q.search), $options: 'i' };
+    const [movieIds, theaterIds] = await Promise.all([Movie.find({ title: rx }).distinct('_id'), Theater.find({ name: rx }).distinct('_id')]);
+    filter.$or = [{ movieId: { $in: movieIds } }, { theaterId: { $in: theaterIds } }];
+  }
+  await sendPage(req, res, { model: Showtime, filter, query: populated(Showtime.find(filter).sort({ startsAt: 1, _id: 1 })), defaultLimit: 100, maxLimit: 500 });
 }
 
 async function availableDates(_req, res) {
@@ -94,7 +105,8 @@ async function availableDates(_req, res) {
 async function dateRange(req, res) {
   const { startDate, endDate } = req.validQuery;
   if (startDate > endDate) throw ApiError.badRequest('startDate must be on or before endDate');
-  res.json(await populated(Showtime.find({ date: { $gte: startDate, $lte: endDate } }).sort({ startsAt: 1 })));
+  const filter = { date: { $gte: startDate, $lte: endDate } };
+  await sendPage(req, res, { model: Showtime, filter, query: populated(Showtime.find(filter).sort({ startsAt: 1, _id: 1 })), defaultLimit: 100, maxLimit: 500 });
 }
 
 async function getShowtime(req, res) {

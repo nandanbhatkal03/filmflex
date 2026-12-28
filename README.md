@@ -81,6 +81,29 @@ Select seats ──► lock (5 min hold) ──► Checkout page (server quote)
 
 **Test mode only.** The server refuses to start with `sk_live_`, `rk_live_` or `pk_live_` keys, and ignores live-mode events. There is no payment mock.
 
+### Data consistency without transactions
+
+FilmFlex does not use MongoDB multi-document transactions. They need a replica set, and the default setup is a single local `mongod` (a standalone server, where transactions are unavailable). Running a one-node replica set just for this would complicate setup for every contributor. Consistency comes from three rules instead:
+
+1. **Each decision is one atomic, conditional write on one document.**
+   - Locking or booking seats is a single `updateOne` on the showtime, which succeeds only if every requested seat is still free (or held by the same customer). It books all the seats or none.
+   - Claiming a booking for a payment succeeds only if no payment has claimed it yet.
+   - Confirming succeeds only if the booking is still pending.
+   - Cancelling succeeds only once.
+2. **Every later step is idempotent.**
+   - Booking seats recognises seats already booked by the same booking, and does not count them twice.
+   - Refunds carry a Stripe idempotency key (`refund-<booking>-<paymentIntent>`), so a repeated refund returns the first one.
+   - Confirming twice sends one email.
+3. **An unfinished run is finished by the next delivery.** A payment touches two documents (booking, then showtime, then booking), so a crash or a lost database connection can stop it in the middle.
+   - If the handler fails with an error, it deletes the event's record, so Stripe's retry runs it again.
+   - If the process dies, its record stays `processing`. After a 2-minute lease, the next delivery takes the record over.
+   - Either way, the retry sees that this same payment already claimed the booking but did not finish. It resumes: it books the seats (or confirms they are already booked by this booking), confirms, or completes the refund.
+   - Stripe retries failed webhooks for up to 3 days.
+
+The tests simulate each of these interruptions (`backend/test/bookings.test.js`): a failure right after booking the seats, a run that died and left its record `processing`, and a refund that failed halfway.
+
+**What a transaction would add.** No reader ever sees an in-between state, for example a showtime whose seats are booked while the booking still says pending. Here that state lasts until Stripe's retry, usually seconds. The seats are already taken by the right customer in that time, so nobody can double-book them. If you deploy on a replica set (MongoDB Atlas, including the free tier, always is one), you could wrap the confirmation in `session.withTransaction()`. The rules above would still be needed for Stripe's at-least-once delivery.
+
 ---
 
 ## Setup
@@ -232,8 +255,10 @@ The tests cover:
   - live-mode and foreign events are ignored;
   - the hold ending closes the Stripe session (with a retry when Stripe is unreachable);
   - a payment that arrives after the seats were taken is refunded;
+  - a confirmation or refund interrupted halfway (an error, or a crashed process) is finished by the next delivery, with seats counted and refunds made once;
 - cancel-pending, the 2-hour cancellation rule, and refund-failure updates;
 - promo codes;
+- pagination (headers, links, clamped limits, no repeats across pages), server-side search, and health returning 503 when the database is down;
 - non-admins calling admin routes (401/403);
 - admin catalog rules and dashboard revenue;
 - the automatic schedule (every active screen filled once, admin shows untouched, booked shows kept on rebuild, statuses, pricing) and hiding started shows;
@@ -263,6 +288,23 @@ It creates real test-mode payments and refunds in your Stripe sandbox, and two `
 
 Base URL `http://localhost:5000/api`.
 
+**Pagination.** List endpoints take `page` (from 1) and `limit`, and return a plain JSON array. The paging metadata comes in headers, readable cross-origin:
+- `X-Total-Count`, `X-Page`, `X-Per-Page` and `X-Total-Pages`;
+- a `Link` header with `first`, `prev`, `next` and `last` URLs.
+
+A `limit` above the maximum is reduced to it, so no request returns an unbounded list.
+
+| List | Default `limit` | Maximum |
+|---|---|---|
+| `GET /movies` | 100 | 100 |
+| `GET /theaters` | 100 | 100 |
+| `GET /showtimes`, `GET /showtimes/date-range` | 100 | 500 |
+| `GET /bookings` | 50 | 100 |
+
+`GET /showtimes?grouped=true` is nested by theater, so it is bounded by day instead: the given `date`, or today. `GET /movies?search=` matches title or genre. `GET /showtimes?search=` matches movie title or theater name.
+
+**Health.** `GET /health` answers `200` while MongoDB is connected and `503 {"status": "unavailable"}` while it is not, so uptime monitors and load balancers see an outage.
+
 **Sessions.** Login, register and admin login set an HttpOnly session cookie (`ff_user` for customers, `ff_admin` for admins); the token is never in a response body, so page scripts cannot read it. Send requests with credentials (`withCredentials: true` / `credentials: 'include'`). Requests that should use the admin session add the header `X-Auth-Scope: admin`, which lets one browser be logged in as a customer and an admin at once. `GET /users/session` returns the logged-in user; `POST /users/logout` clears the cookie of the request's scope.
 
 **CSRF.** Unsafe requests (POST, PUT, PATCH, DELETE) that carry a session cookie must send `X-CSRF-Token`, matching the `ff_csrf` cookie (double submit). The token comes back in the login, register and session responses (`csrfToken`), and from `GET /csrf`. Without it the API answers `403`.
@@ -291,7 +333,7 @@ Errors are JSON: `{ "message": "...", ... }`. Status codes:
 - `403`: not allowed, or a missing/wrong CSRF token;
 - `404`: not found, or not yours;
 - `409`: conflict, e.g. a seat is taken (the body lists `unavailableSeats`);
-- `503`: payments not configured.
+- `503`: payments not configured, or (on `/health`) the database is unreachable.
 
 **Socket.IO** (same origin as the API). Sockets only receive events; every change goes through the REST API.
 - To everyone: `catalog_changed` `{ entity: movie|theater|showtime|promo, action, id? }` and `showtime_availability` `{ showtimeId, availableSeats, totalSeats }`.

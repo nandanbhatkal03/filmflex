@@ -5,6 +5,7 @@ const ApiError = require('../utils/ApiError');
 const { escapeRegex } = require('../utils/format');
 const { formatDuration } = require('../utils/time');
 const socket = require('../services/socketService');
+const { sendPage } = require('../utils/paginate');
 
 const SORTS = {
   rating: { rating: -1, title: 1 },
@@ -17,15 +18,21 @@ function movieFilter(q) {
   const filter = {};
   if (q.status) filter.status = q.status;
   if (q.genre && q.genre !== 'All') filter.genre = q.genre;
-  if (q.search) filter.title = { $regex: escapeRegex(q.search), $options: 'i' };
+  if (q.search) {
+    // Title or genre ("drama" finds dramas); matched literally, case-insensitive.
+    const rx = { $regex: escapeRegex(q.search), $options: 'i' };
+    filter.$or = [{ title: rx }, { genre: rx }];
+  }
   if (q.featured === 'true') filter.isFeatured = true;
   return filter;
 }
 
 async function listMovies(req, res) {
   const q = req.validQuery;
-  const movies = await Movie.find(movieFilter(q)).sort(SORTS[q.sort] || { releaseDate: -1, title: 1 });
-  res.json(movies);
+  const filter = movieFilter(q);
+  // _id last makes the order total, so pages never repeat or skip a movie.
+  const sort = { ...(SORTS[q.sort] || { releaseDate: -1, title: 1 }), _id: 1 };
+  await sendPage(req, res, { model: Movie, filter, query: Movie.find(filter).sort(sort), defaultLimit: 100, maxLimit: 100 });
 }
 
 async function genreList() {
@@ -40,7 +47,6 @@ async function listGenres(_req, res) {
 async function getMovie(req, res) {
   const movie = await Movie.findById(req.params.id);
   if (!movie) throw ApiError.notFound('Movie not found');
-  socket.catalogChanged('movie', 'updated', movie._id);
   res.json(movie);
 }
 
@@ -67,6 +73,7 @@ async function updateMovie(req, res) {
     runValidators: true,
   });
   if (!movie) throw ApiError.notFound('Movie not found');
+  socket.catalogChanged('movie', 'updated', movie._id);
   res.json(movie);
 }
 

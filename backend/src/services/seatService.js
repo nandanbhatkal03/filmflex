@@ -178,8 +178,15 @@ async function bookSeats(booking) {
   if (r.matchedCount === 1) {
     socket.seatsBooked(booking.showtimeId, booking.seats);
     await broadcastCounts(booking.showtimeId, 'booking_confirmed');
+    return true;
   }
-  return r.matchedCount === 1;
+  // Idempotent: a confirmation resumed after a crash finds the seats already booked by
+  // this booking. That is success, and bookedCount must not be counted twice.
+  const alreadyMine = await Showtime.collection.countDocuments({
+    _id: booking.showtimeId,
+    $and: booking.seats.map((s) => ({ [`${path(s)}.state`]: 'booked', [`${path(s)}.bookingId`]: booking._id })),
+  });
+  return alreadyMine === 1;
 }
 
 /** Frees the seats of a confirmed booking (on cancellation). */

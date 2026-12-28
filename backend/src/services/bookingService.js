@@ -4,6 +4,9 @@ const Theater = require('../models/Theater');
 const Movie = require('../models/Movie');
 const Settings = require('../models/Settings');
 const WebhookEvent = require('../models/WebhookEvent');
+
+/** How long a webhook run may stay "processing" before another delivery may take it over. */
+const WEBHOOK_LEASE_MS = 2 * 60 * 1000;
 const mongoose = require('mongoose');
 const ApiError = require('../utils/ApiError');
 const { config } = require('../config/env');
@@ -290,6 +293,9 @@ async function onSessionPaid(session) {
   if (problems.includes('not_paid') || problems.includes('payment_intent')) return 'ignored_unpaid';
 
   // Claim the booking for this payment: concurrent or repeated events can't both proceed.
+  // There are no multi-document transactions (see README, "Data consistency"), so a run
+  // that stopped after the claim (crash, lost DB connection) leaves the claim in place;
+  // the next delivery of the event resumes it below.
   let claimed = await Booking.findOneAndUpdate(
     { _id: booking._id, 'payment.sessionId': session.id, 'payment.paymentIntentId': { $exists: false } },
     {
@@ -303,7 +309,11 @@ async function onSessionPaid(session) {
     },
     { returnDocument: 'after' }
   );
-  if (!claimed) return 'already_processed';
+  if (!claimed) {
+    claimed = await unfinishedClaim(booking._id, session.id, paymentIntentId);
+    if (!claimed) return 'already_processed';
+    console.warn(`[payment] resuming the unfinished confirmation of ${claimed.confirmationCode} (session ${session.id})`);
+  }
 
   const fail = async (reason) => {
     if (claimed.status !== 'cancelled') {
@@ -327,13 +337,29 @@ async function onSessionPaid(session) {
   const booked = await seats.bookSeats(claimed);
   if (!booked) return fail('seat_conflict');
 
-  claimed = await Booking.findOneAndUpdate(
-    { _id: claimed._id },
+  // Conditional, so two deliveries resuming at once confirm (and email) only once.
+  const confirmed = await Booking.findOneAndUpdate(
+    { _id: claimed._id, status: { $in: ['pending', 'expired'] } },
     { $set: { status: 'confirmed', confirmedAt: new Date(), cancelReason: null }, $unset: { expiresAt: '' } },
     { returnDocument: 'after' }
   );
-  notifyConfirmed(claimed); // not awaited
+  if (!confirmed) return 'already_processed';
+  notifyConfirmed(confirmed); // not awaited
   return 'confirmed';
+}
+
+/**
+ * A booking this same payment already claimed, whose processing did not finish: still
+ * pending (seats maybe booked, not confirmed), or cancelled without a recorded refund.
+ * Every later step is idempotent (seat booking checks the booking id, refunds use an
+ * idempotency key), so running them again is safe.
+ */
+async function unfinishedClaim(bookingId, sessionId, paymentIntentId) {
+  const prior = await Booking.findOne({ _id: bookingId, 'payment.sessionId': sessionId, 'payment.paymentIntentId': paymentIntentId });
+  if (!prior) return null;
+  const pending = prior.status === 'pending' || prior.status === 'expired';
+  const refundMissing = prior.status === 'cancelled' && !(prior.refund && prior.refund.status);
+  return pending || refundMissing ? prior : null;
 }
 
 /** checkout.session.expired: the customer never paid; free the booking's seats. */
@@ -397,8 +423,16 @@ async function handleStripeEvent(event) {
   try {
     await WebhookEvent.create({ _id: event.id, type: event.type });
   } catch (err) {
-    if (err.code === 11000) return { outcome: 'duplicate', duplicate: true };
-    throw err;
+    if (err.code !== 11000) throw err;
+    // A record still "processing" long after it started belongs to a run that died
+    // (process crash); take it over atomically. A recent one is a run still in flight.
+    const takenOver = await WebhookEvent.findOneAndUpdate(
+      { _id: event.id, status: 'processing', updatedAt: { $lt: new Date(Date.now() - WEBHOOK_LEASE_MS) } },
+      { $set: { type: event.type } },
+      { timestamps: true }
+    );
+    if (!takenOver) return { outcome: 'duplicate', duplicate: true };
+    console.warn(`[payment] event ${event.id} was left unfinished by an earlier run; processing it again`);
   }
   try {
     const outcome = await dispatchStripeEvent(event);
@@ -527,14 +561,17 @@ async function cancelAllForShowtime(showtimeId) {
   return confirmed.length;
 }
 
-async function listForUser(user) {
-  // Only bookings that were paid: confirmed ones, and cancelled ones that were paid (and refunded).
-  return populate(
-    Booking.find({
-      userId: user._id,
-      $or: [{ status: 'confirmed' }, { status: 'cancelled', 'payment.paymentIntentId': { $exists: true } }],
-    }).sort({ createdAt: -1 })
-  );
+/** A user's paid bookings: confirmed ones, and cancelled ones that were paid (and refunded). */
+function paidBookingsFilter(user) {
+  return {
+    userId: user._id,
+    $or: [{ status: 'confirmed' }, { status: 'cancelled', 'payment.paymentIntentId': { $exists: true } }],
+  };
+}
+
+/** The (not yet executed) query for a user's paid bookings, newest first. */
+function listForUserQuery(user) {
+  return populate(Booking.find(paidBookingsFilter(user)).sort({ createdAt: -1, _id: -1 }));
 }
 
 /** Booking by confirmation code. Strangers with the code see contact details masked. */
@@ -568,7 +605,8 @@ module.exports = {
   cancelPending,
   cancel,
   cancelAllForShowtime,
-  listForUser,
+  paidBookingsFilter,
+  listForUserQuery,
   byConfirmationCode,
   assertOnlineBookingOpen,
 };

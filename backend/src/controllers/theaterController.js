@@ -1,4 +1,5 @@
 const Theater = require('../models/Theater');
+const { sendPage } = require('../utils/paginate');
 const Showtime = require('../models/Showtime');
 const Booking = require('../models/Booking');
 const ApiError = require('../utils/ApiError');
@@ -15,7 +16,7 @@ async function listTheaters(req, res) {
     const rx = { $regex: escapeRegex(q.search), $options: 'i' };
     filter.$or = [{ name: rx }, { location: rx }];
   }
-  res.json(await Theater.find(filter).sort({ name: 1 }));
+  await sendPage(req, res, { model: Theater, filter, query: Theater.find(filter).sort({ name: 1, _id: 1 }), defaultLimit: 100, maxLimit: 100 });
 }
 
 async function getTheater(req, res) {

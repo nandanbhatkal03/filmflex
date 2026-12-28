@@ -70,6 +70,14 @@ describe('real-time events', () => {
     }).expect(201);
     assert.equal((await created).id, res.body._id);
 
+    // Reading a movie is not a change; editing one is.
+    const noise = arrives(guest, 'catalog_changed');
+    await api().get(`/api/movies/${res.body._id}`).expect(200);
+    assert.equal(await noise, false, 'a GET must not broadcast catalog_changed');
+    const updated = next(guest, 'catalog_changed', (p) => p.entity === 'movie' && p.action === 'updated');
+    await api().put(`/api/movies/${res.body._id}`).set(admin.auth).send({ title: 'Live Film 2' }).expect(200);
+    assert.equal((await updated).id, res.body._id);
+
     const theaterEvent = next(guest, 'catalog_changed', (p) => p.entity === 'theater');
     await api().post('/api/theaters').set(admin.auth).send({ name: 'Live T', location: 'Karwar', screens: 2, totalSeats: 200, status: 'active' }).expect(201);
     assert.equal((await theaterEvent).action, 'created');

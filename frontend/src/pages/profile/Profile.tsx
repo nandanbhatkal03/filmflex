@@ -77,6 +77,22 @@ const Profile: React.FC = () => {
   const [isUpdating, setIsUpdating] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [bookings, setBookings] = useState<any[]>([]);
+  // Booking history is paged by the API (newest first); "Load more" appends the next page.
+  const [bookingPages, setBookingPages] = useState({ loaded: 0, total: 0 });
+  const [loadingMoreBookings, setLoadingMoreBookings] = useState(false);
+  const loadMoreBookings = async () => {
+    setLoadingMoreBookings(true);
+    try {
+      const next = await bookingsAPI.getUserBookingsPage(bookingPages.loaded + 1);
+      setBookings((prev) => [...prev, ...next.items]);
+      setBookingPages({ loaded: next.page, total: next.total });
+    } catch (error) {
+      console.error('Error fetching bookings:', error);
+      toast({ title: "Error", description: "Failed to load more bookings", variant: "destructive" });
+    } finally {
+      setLoadingMoreBookings(false);
+    }
+  };
   // Define payment methods list as an empty array to avoid undefined errors
 
   // Fetch profile data from API
@@ -96,8 +112,9 @@ const Profile: React.FC = () => {
         
         // Fetch user bookings
         try {
-          const bookingsData = await bookingsAPI.getUserBookings();
-          setBookings(bookingsData);
+          const firstPage = await bookingsAPI.getUserBookingsPage(1);
+          setBookings(firstPage.items);
+          setBookingPages({ loaded: 1, total: firstPage.total });
         } catch (error) {
           console.error('Error fetching bookings:', error);
         }
@@ -316,6 +333,14 @@ const Profile: React.FC = () => {
                             Book Tickets
                           </Button>
                         </Link>
+                      </div>
+                    )}
+                    {bookings.length < bookingPages.total && (
+                      <div className="flex items-center justify-between text-sm text-gray-400">
+                        <span>Showing {bookings.length} of {bookingPages.total} bookings</span>
+                        <Button variant="outline" size="sm" onClick={loadMoreBookings} disabled={loadingMoreBookings}>
+                          {loadingMoreBookings ? 'Loading...' : 'Load more'}
+                        </Button>
                       </div>
                     )}
                   </div>
