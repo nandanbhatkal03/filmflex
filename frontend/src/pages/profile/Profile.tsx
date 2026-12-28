@@ -14,6 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { flattenPages, useMyBookingPages, useProfile } from "@/hooks/queries";
 import type { Booking, Profile as ProfileData } from "@/types/api.generated";
 import { qk } from "@/hooks/query-keys";
+import { canCancel } from "@/lib/booking-rules";
 import { 
   User, 
   Mail, 
@@ -55,12 +56,6 @@ const Profile: React.FC = () => {
     dateOfBirth: ''
   });
   const [cancellingId, setCancellingId] = useState<string | null>(null);
-
-  // Cancellation is allowed up to 2 hours before the show (the server enforces this too)
-  const canCancel = (booking: Booking) =>
-    booking.status === 'confirmed' &&
-    booking.showtimeId?.startsAt &&
-    new Date(booking.showtimeId.startsAt).getTime() - Date.now() >= 2 * 60 * 60 * 1000;
 
   const handleCancelBooking = async (booking: Booking) => {
     const ok = window.confirm(
