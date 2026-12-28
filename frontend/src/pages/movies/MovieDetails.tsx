@@ -226,18 +226,20 @@ const MovieDetails: React.FC = () => {
             </div>
           </section>
           
-          {/* Trailer */}
-          <section>
-            <h2 className="text-xl font-bold text-white mb-4">Trailer</h2>
-            <div className="aspect-video rounded-lg overflow-hidden">
-              <iframe
-                src={movie.trailer}
-                title={`${movie.title} Trailer`}
-                allowFullScreen
-                className="w-full h-full"
-              ></iframe>
-            </div>
-          </section>
+          {/* Trailer (an empty src would load this page inside the iframe) */}
+          {movie.trailer && (
+            <section>
+              <h2 className="text-xl font-bold text-white mb-4">Trailer</h2>
+              <div className="aspect-video rounded-lg overflow-hidden">
+                <iframe
+                  src={movie.trailer}
+                  title={`${movie.title} Trailer`}
+                  allowFullScreen
+                  className="w-full h-full"
+                ></iframe>
+              </div>
+            </section>
+          )}
         </div>
         
         {/* Showtimes */}
