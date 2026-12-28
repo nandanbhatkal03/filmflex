@@ -329,7 +329,7 @@ Each container has a health check (the API's is `/api/health/live`), and `--wait
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on GitHub Actions on every push to `main` or `audit-fixes` and on pull requests. It is free for public repositories and needs no secrets.
+`.github/workflows/ci.yml` runs on GitHub Actions on every push to `main` and on pull requests. It is free for public repositories and needs no secrets.
 
 | Job | What it runs |
 |---|---|
