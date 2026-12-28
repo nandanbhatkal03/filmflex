@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
+// Native bcrypt hashes on libuv's thread pool, so logins don't block the event loop.
+// Hashes made earlier by bcryptjs ($2a$) verify unchanged.
+const bcrypt = require('bcrypt');
 
 const userSchema = new mongoose.Schema(
   {

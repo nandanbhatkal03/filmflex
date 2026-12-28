@@ -117,14 +117,17 @@ async function clickText(page, selector, text, { timeout = 15000 } = {}) {
 
     // ---- 3. A second tab watches the same seat map (real-time check)
     // A different customer, in a separate browser context (own storage), watches the same seats.
-    const other = (await api('/users', { method: 'POST', body: JSON.stringify({ name: 'Watcher', email: `watch_${Date.now()}@example.com`, password: 'secret123' }) })).body;
+    const watcherLogin = { email: `watch_${Date.now()}@example.com`, password: 'secret123' };
+    await api('/users', { method: 'POST', body: JSON.stringify({ name: 'Watcher', ...watcherLogin }) });
     const ctx = await browser.createBrowserContext();
     const watcher = await ctx.newPage();
     await watcher.goto(`${APP}/login`, { waitUntil: 'domcontentloaded' });
-    await watcher.evaluate((u) => {
-      localStorage.setItem('token', u.token);
-      localStorage.setItem('user', JSON.stringify(u));
-    }, other);
+    // Log in from inside the watcher's context so the browser stores its HttpOnly session cookie.
+    await watcher.evaluate(async (apiUrl, creds) => {
+      const res = await fetch(`${apiUrl}/users/login`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(creds) });
+      const { csrfToken: _csrf, ...user } = await res.json();
+      localStorage.setItem('user', JSON.stringify(user));
+    }, API, watcherLogin);
     await watcher.goto(page.url(), { waitUntil: 'networkidle2' });
     await watcher.waitForSelector('button[aria-label$=", available"]');
 
@@ -235,10 +238,10 @@ async function clickText(page, selector, text, { timeout = 15000 } = {}) {
     ok('cancel from the profile page', true);
 
     // Refund status arrives by webhook (refund.created / refund.updated).
-    const token = await page.evaluate(() => localStorage.getItem('token'));
     let refund;
     for (let i = 0; i < 20; i++) {
-      const mine = (await api('/bookings', { headers: { Authorization: `Bearer ${token}` } })).body;
+      // Read the bookings with the customer's own session cookie, from their page.
+      const mine = await page.evaluate(async (apiUrl) => (await fetch(`${apiUrl}/bookings`, { credentials: 'include' })).json(), API);
       refund = (mine.find((b) => b.confirmationCode === code) || {}).refund;
       if (refund && refund.status === 'processed') break;
       await sleep(1000);

@@ -34,9 +34,12 @@ describe('real-time events', () => {
   let url;
   let admin;
   const sockets = [];
-  const open = (auth) =>
+  // Browsers send the session cookies with the WebSocket handshake; Node needs them as a header.
+  const open = (cookie) =>
     new Promise((resolve, reject) => {
-      const s = connect(url, { transports: ['websocket'], auth, reconnection: false });
+      const opts = { transports: ['websocket'], reconnection: false };
+      if (cookie) opts.extraHeaders = { Cookie: cookie };
+      const s = connect(url, opts);
       sockets.push(s);
       s.on('connect', () => resolve(s));
       s.on('connect_error', reject);
@@ -75,8 +78,9 @@ describe('real-time events', () => {
   it('sends new seat counts to everyone and booking news only to admins', async () => {
     const user = await registerUser(api);
     const guest = await open();
-    const customerWithToken = await open({ token: user.token }); // a customer's token does not open the admin room
-    const adminSocket = await open({ token: admin.token });
+    // A customer's token does not open the admin room, not even in the admin cookie.
+    const customerWithToken = await open(`ff_user=${user.token}; ff_admin=${user.token}`);
+    const adminSocket = await open(`ff_admin=${admin.token}`);
     const { showtime } = await createShowtime({ totalSeats: 50 });
     const id = String(showtime._id);
 
@@ -92,7 +96,7 @@ describe('real-time events', () => {
   });
 
   it('a bad token still connects, without the admin room', async () => {
-    const s = await open({ token: 'not-a-jwt' });
+    const s = await open('ff_admin=not-a-jwt');
     assert.ok(s.connected);
   });
 });

@@ -7,7 +7,7 @@
  *   showtime_availability { showtimeId, availableSeats, totalSeats }
  * Clients in a showtime's room (join_showtime):
  *   seat_locked / seat_unlocked / seat_booked { showtimeId, seats }
- * Admins only (the handshake carries an admin's JWT: io(url, { auth: { token } })):
+ * Admins only (the handshake carries the admin session cookie; browsers: io(url, { withCredentials: true })):
  *   admin_stats_changed   { reason, showtimeId? }
  */
 let io = null;
@@ -21,12 +21,14 @@ function init(server, corsOrigins) {
   // Required here, not at the top: auth pulls in the User model, and this file is
   // also loaded by code (and tests) that never start a socket server.
   const { userFromToken } = require('../middleware/auth');
-  io = new Server(server, { cors: { origin: corsOrigins, methods: ['GET', 'POST'] } });
+  const { parseCookieHeader, SESSION_COOKIES } = require('../utils/session');
+  io = new Server(server, { cors: { origin: corsOrigins, methods: ['GET', 'POST'], credentials: true } });
 
-  // A token is optional: without one (or with a bad one) the socket still gets public events.
+  // The admin session cookie (sent with the handshake) opens the admin room. Without it,
+  // or with a bad one, the socket still gets public events.
   io.use(async (socket, next) => {
-    const token = socket.handshake.auth && socket.handshake.auth.token;
-    if (typeof token === 'string' && token) {
+    const token = parseCookieHeader(socket.handshake.headers.cookie)[SESSION_COOKIES.admin];
+    if (token) {
       try {
         const user = await userFromToken(token);
         socket.data.isAdmin = user.role === 'admin';

@@ -1,58 +1,104 @@
 import axios from 'axios';
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** Use the admin session (sends X-Auth-Scope: admin). Defaults from the URL. */
+    adminScope?: boolean;
+    /** Set on the one retry after a stale CSRF token. */
+    csrfRetried?: boolean;
+  }
+}
+
 // Create axios instance with base URL
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 /** Origin of the backend (for Socket.IO), e.g. http://localhost:5000 */
 export const API_ORIGIN = new URL(API_URL).origin;
 
+/*
+ * Sessions live in HttpOnly cookies the API sets (ff_user for customers, ff_admin for
+ * admins), so page scripts never see a token. Every unsafe request also carries the
+ * CSRF token in X-CSRF-Token; it is kept in memory only. localStorage keeps just the
+ * non-secret profile ("user" / "adminUser") so the header can render before the
+ * session check finishes.
+ */
 const api = axios.create({
   baseURL: API_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-const WRITE_METHODS = ['post', 'put', 'delete'];
+const WRITE_METHODS = ['post', 'put', 'patch', 'delete'];
 
-/** Requests that need the admin token: dashboard, settings and catalog changes. */
+/** Requests that use the admin session: dashboard, settings and catalog changes. */
 const isAdminRequest = (url = '', method = 'get') =>
   url.startsWith('/admin') ||
   url.startsWith('/settings') ||
   (WRITE_METHODS.includes(method) && /^\/(movies|theaters|showtimes)(\/[a-f0-9]{24})?$/i.test(url));
 
-// Add request interceptor to include auth token in headers
-api.interceptors.request.use(
-  (config) => {
-    const admin = isAdminRequest(config.url, config.method);
-    const token = localStorage.getItem(admin ? 'adminToken' : 'token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    (config as any).usedAdminToken = admin;
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
-  }
-);
+// Bearer tokens that older versions kept in localStorage are dead now (the API reads
+// only cookies); remove them so no token stays readable by page scripts.
+localStorage.removeItem('token');
+localStorage.removeItem('adminToken');
 
-// An expired or revoked session (e.g. after a password change elsewhere) sends the user back to login.
+let csrfToken: string | null = null;
+let csrfRequest: Promise<string> | null = null;
+
+const rememberCsrf = (data: { csrfToken?: string } | undefined) => {
+  if (data?.csrfToken) csrfToken = data.csrfToken;
+};
+
+/** The CSRF token, fetched once per page load (login and session responses refresh it). */
+const getCsrfToken = async (): Promise<string> => {
+  if (csrfToken) return csrfToken;
+  if (!csrfRequest) {
+    csrfRequest = axios
+      .get(`${API_URL}/csrf`, { withCredentials: true })
+      .then((res) => (csrfToken = res.data.csrfToken as string))
+      .finally(() => {
+        csrfRequest = null;
+      });
+  }
+  return csrfRequest;
+};
+
+api.interceptors.request.use(async (config) => {
+  const method = (config.method || 'get').toLowerCase();
+  if (config.adminScope === undefined) config.adminScope = isAdminRequest(config.url, method);
+  if (config.adminScope) config.headers['X-Auth-Scope'] = 'admin';
+  if (WRITE_METHODS.includes(method)) config.headers['X-CSRF-Token'] = await getCsrfToken();
+  return config;
+});
+
+const clearStoredSession = (admin: boolean) => {
+  localStorage.removeItem(admin ? 'adminUser' : 'user');
+};
+
 api.interceptors.response.use(
-  (response) => response,
-  (error) => {
+  (response) => {
+    rememberCsrf(response.data);
+    return response;
+  },
+  async (error) => {
     const status = error.response?.status;
     const config = error.config || {};
-    const isLoginCall = /\/users(\/admin)?\/login$/.test(config.url || '');
-    const sentToken = Boolean(config.headers?.Authorization);
-    if (status === 401 && sentToken && !isLoginCall) {
-      if (config.usedAdminToken) {
-        localStorage.removeItem('adminToken');
-        localStorage.removeItem('adminUser');
-        if (window.location.pathname.startsWith('/admin')) window.location.assign('/login');
-      } else {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        if (!window.location.pathname.startsWith('/login')) window.location.assign('/login');
+    // A stale CSRF token (e.g. the cookie expired): fetch a fresh one and retry once.
+    if (status === 403 && /CSRF/i.test(error.response?.data?.message || '') && !config.csrfRetried) {
+      csrfToken = null;
+      config.csrfRetried = true;
+      return api.request(config);
+    }
+    // An expired or revoked session (e.g. after a password change elsewhere) sends the user back to login.
+    const isAuthCall = /\/users(\/admin)?\/(login|session|logout)$/.test(config.url || '');
+    if (status === 401 && !isAuthCall) {
+      const admin = Boolean(config.adminScope);
+      const hadSession = Boolean(localStorage.getItem(admin ? 'adminUser' : 'user'));
+      clearStoredSession(admin);
+      window.dispatchEvent(new CustomEvent('ff:session-ended', { detail: { admin } }));
+      if (hadSession) {
+        if (admin && window.location.pathname.startsWith('/admin')) window.location.assign('/login');
+        if (!admin && !window.location.pathname.startsWith('/login')) window.location.assign('/login');
       }
     }
     return Promise.reject(error);
@@ -63,49 +109,61 @@ api.interceptors.response.use(
 export const apiErrorMessage = (error: any, fallback = 'Something went wrong. Please try again.') =>
   error?.response?.data?.message || fallback;
 
+const profileOnly = <T extends { csrfToken?: string }>({ csrfToken: _csrf, ...user }: T) => user;
+
 // Auth API
 export const authAPI = {
   register: async (userData: { name: string; email: string; password: string }) => {
+    // The register page sends people to the login page afterwards, so the UI does not
+    // treat them as logged in yet (the cookie the API set is replaced at login).
     const response = await api.post('/users', userData);
-    return response.data;
+    return profileOnly(response.data);
   },
-  
+
   login: async (userData: { email: string; password: string }) => {
     const response = await api.post('/users/login', userData);
-    if (response.data.token) {
-      const { token, ...user } = response.data;
-      localStorage.setItem('token', token);
-      localStorage.setItem('user', JSON.stringify(user));
-    }
-    return response.data;
+    localStorage.setItem('user', JSON.stringify(profileOnly(response.data)));
+    return profileOnly(response.data);
   },
 
   adminLogin: async (userData: { email: string; password: string }) => {
-    const response = await api.post('/users/admin/login', userData);
-    if (response.data.token) {
-      const { token, ...admin } = response.data;
-      localStorage.setItem('adminToken', token);
-      localStorage.setItem('adminUser', JSON.stringify(admin));
+    const response = await api.post('/users/admin/login', userData, { adminScope: true });
+    localStorage.setItem('adminUser', JSON.stringify(profileOnly(response.data)));
+    return profileOnly(response.data);
+  },
+
+  /** Asks the API whether the session cookie is still valid. Resolves to the user, or null. */
+  restoreSession: async (admin = false) => {
+    try {
+      const response = await api.get('/users/session', { adminScope: admin });
+      const user = profileOnly(response.data);
+      localStorage.setItem(admin ? 'adminUser' : 'user', JSON.stringify(user));
+      return user;
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 401) {
+        clearStoredSession(admin);
+        return null;
+      }
+      throw error; // offline or server error: keep what we have
     }
-    return response.data;
   },
-  
-  logout: () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+
+  logout: async () => {
+    clearStoredSession(false);
+    await api.post('/users/logout', {}, { adminScope: false }).catch(() => {});
   },
-  
-  adminLogout: () => {
-    localStorage.removeItem('adminToken');
-    localStorage.removeItem('adminUser');
+
+  adminLogout: async () => {
+    clearStoredSession(true);
+    await api.post('/users/logout', {}, { adminScope: true }).catch(() => {});
   },
-  
+
   getCurrentUser: () => {
     const userStr = localStorage.getItem('user');
     if (userStr) return JSON.parse(userStr);
     return null;
   },
-  
+
   getCurrentAdmin: () => {
     const adminStr = localStorage.getItem('adminUser');
     if (adminStr) return JSON.parse(adminStr);
@@ -119,7 +177,7 @@ export const profileAPI = {
     const response = await api.get('/users/profile');
     return response.data;
   },
-  
+
   updateProfile: async (userData: any) => {
     const response = await api.put('/users/profile', userData);
     // Update local storage with new user data
@@ -130,16 +188,13 @@ export const profileAPI = {
     }
     return response.data;
   },
-  
+
   changePassword: async (passwordData: {
     currentPassword: string;
     newPassword: string;
   }) => {
+    // Other sessions are logged out by the server; this one gets a fresh cookie.
     const response = await api.put('/users/profile/password', passwordData);
-    // Other sessions are logged out by the server; keep this one with the new token.
-    if (response.data?.token) {
-      localStorage.setItem('token', response.data.token);
-    }
     return response.data;
   }
 };

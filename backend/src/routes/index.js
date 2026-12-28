@@ -24,6 +24,8 @@ const usersRouter = express.Router();
 usersRouter.post('/', authLimiter, validate({ body: v.register }), users.register);
 usersRouter.post('/login', authLimiter, validate({ body: v.login }), users.login);
 usersRouter.post('/admin/login', authLimiter, validate({ body: v.login }), users.adminLogin);
+usersRouter.get('/session', protect, users.getSession);
+usersRouter.post('/logout', users.logout);
 usersRouter.get('/profile', protect, users.getProfile);
 usersRouter.put('/profile', protect, validate({ body: v.updateProfile }), users.updateProfile);
 usersRouter.put('/profile/password', protect, authLimiter, validate({ body: v.changePassword }), users.changePassword);
@@ -123,15 +125,20 @@ settingsRouter.put('/payment', validate({ body: v.paymentSettings }), settings.u
 settingsRouter.post('/reset', settings.reset);
 
 const api = express.Router();
-api.use('/users', usersRouter);
+// Per-user answers must not be stored by the browser or a proxy (no 304s of someone's session).
+const noStore = (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+};
+api.use('/users', noStore, usersRouter);
 api.use('/password', passwordRouter);
 api.use('/movies', moviesRouter);
 api.use('/theaters', theatersRouter);
 api.use('/showtimes', showtimesRouter);
-api.use('/bookings', bookingsRouter);
-api.use('/payments', paymentsRouter);
+api.use('/bookings', noStore, bookingsRouter);
+api.use('/payments', noStore, paymentsRouter);
 api.use('/home', homeRouter);
-api.use('/admin', adminRouter);
-api.use('/settings', settingsRouter);
+api.use('/admin', noStore, adminRouter);
+api.use('/settings', noStore, settingsRouter);
 
 module.exports = api;

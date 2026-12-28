@@ -32,7 +32,7 @@ import {
 import TheaterDialog from "@/components/admin/dialogs/TheaterDialog";
 import DeleteConfirmationDialog from "@/components/admin/dialogs/DeleteConfirmationDialog";
 import { TheaterFormData } from "@/components/admin/forms/TheaterForm";
-import { adminTheatersAPI } from "@/utils/api";
+import { adminTheatersAPI, authAPI } from "@/utils/api";
 import { useLiveRefresh } from "@/hooks/use-live-refresh";
 
 interface Theater {
@@ -82,9 +82,9 @@ const ManageTheaters: React.FC = () => {
       try {
         if (!quiet) setIsLoading(true);
         
-        // Check if admin token exists
-        const adminToken = localStorage.getItem('adminToken');
-        if (!adminToken) {
+        // The admin session cookie is HttpOnly; the stored admin profile says whether one exists (the API re-checks).
+        const adminSession = authAPI.getCurrentAdmin();
+        if (!adminSession) {
           setError("You must be logged in as an admin to view this page.");
           toast.error("Authentication required");
           return;

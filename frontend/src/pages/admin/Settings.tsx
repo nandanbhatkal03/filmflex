@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Settings as SettingsIcon, IndianRupee, AlertTriangle, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { adminSettingsAPI } from "@/utils/api";
+import { adminSettingsAPI, authAPI } from "@/utils/api";
 import { CONVENIENCE_FEE_PERCENT } from "@/utils/pricing";
 
 const Settings: React.FC = () => {
@@ -70,9 +70,9 @@ const Settings: React.FC = () => {
       try {
         setIsLoading(true);
         
-        // Check if admin token exists
-        const adminToken = localStorage.getItem('adminToken');
-        if (!adminToken) {
+        // The admin session cookie is HttpOnly; the stored admin profile says whether one exists (the API re-checks).
+        const adminSession = authAPI.getCurrentAdmin();
+        if (!adminSession) {
           setError("You must be logged in as an admin to access settings.");
           toast({
             title: "Authentication required",

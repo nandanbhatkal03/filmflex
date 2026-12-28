@@ -34,7 +34,7 @@ import {
 import ShowtimeDialog from "@/components/admin/dialogs/ShowtimeDialog";
 import DeleteConfirmationDialog from "@/components/admin/dialogs/DeleteConfirmationDialog";
 import { ShowtimeFormData } from "@/components/admin/forms/ShowtimeForm";
-import { adminShowtimesAPI, apiErrorMessage } from "@/utils/api";
+import { adminShowtimesAPI, apiErrorMessage, authAPI } from "@/utils/api";
 import { useLiveRefresh } from "@/hooks/use-live-refresh";
 import CatalogSyncButton from "@/components/admin/CatalogSyncButton";
 import { format, parseISO } from "date-fns";
@@ -80,9 +80,9 @@ const ManageShowtimes: React.FC = () => {
       try {
         if (!quiet) setIsLoading(true);
         
-        // Check if admin token exists
-        const adminToken = localStorage.getItem('adminToken');
-        if (!adminToken) {
+        // The admin session cookie is HttpOnly; the stored admin profile says whether one exists (the API re-checks).
+        const adminSession = authAPI.getCurrentAdmin();
+        if (!adminSession) {
           setError("You must be logged in as an admin to view this page.");
           toast.error("Authentication required");
           return;

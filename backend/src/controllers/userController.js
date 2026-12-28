@@ -1,18 +1,18 @@
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 const User = require('../models/User');
 const { randomToken } = require('../utils/tokens');
 const Booking = require('../models/Booking');
 const ApiError = require('../utils/ApiError');
 const { signToken } = require('../middleware/auth');
+const session = require('../utils/session');
 
-const authPayload = (user) => ({
-  _id: user._id,
-  name: user.name,
-  email: user.email,
-  phone: user.phone,
-  role: user.role,
-  token: signToken(user),
-});
+const publicUser = (user) => ({ _id: user._id, name: user.name, email: user.email, phone: user.phone, role: user.role });
+
+/** Starts a session in an HttpOnly cookie. The token itself is never sent in the body. */
+function startSession(req, res, user, scope) {
+  const csrfToken = session.issueSession(req, res, signToken(user), scope);
+  return { ...publicUser(user), csrfToken };
+}
 
 // A real bcrypt hash of a random string: failed logins for unknown emails take
 // as long as real ones, so response times don't reveal which emails exist.
@@ -32,19 +32,29 @@ async function register(req, res) {
   const { name, email, password } = req.body; // role is not accepted from clients
   if (await User.exists({ email })) throw ApiError.conflict('An account with this email already exists');
   const user = await User.create({ name, email, password, role: 'user' });
-  res.status(201).json(authPayload(user));
+  res.status(201).json(startSession(req, res, user, 'user'));
 }
 
 async function login(req, res) {
   const user = await checkCredentials(req.body.email, req.body.password);
   if (!user) throw ApiError.unauthorized('Invalid email or password');
-  res.json(authPayload(user));
+  res.json(startSession(req, res, user, 'user'));
 }
 
 async function adminLogin(req, res) {
   const user = await checkCredentials(req.body.email, req.body.password);
   if (!user || user.role !== 'admin') throw ApiError.unauthorized('Invalid admin credentials');
-  res.json(authPayload(user));
+  res.json(startSession(req, res, user, 'admin'));
+}
+
+/** Who is logged in for this scope (cookie), plus the CSRF token the app needs for writes. */
+async function getSession(req, res) {
+  res.json({ ...publicUser(req.user), csrfToken: session.ensureCsrf(req, res) });
+}
+
+async function logout(req, res) {
+  session.clearSession(res, session.scopeOf(req));
+  res.json({ message: 'Logged out' });
 }
 
 async function profilePayload(user) {
@@ -104,7 +114,9 @@ async function changePassword(req, res) {
   user.password = req.body.newPassword;
   user.tokenVersion = (user.tokenVersion || 0) + 1; // logs out every other session
   await user.save();
-  res.json({ message: 'Password changed. Other sessions have been logged out.', token: signToken(user) });
+  // This session continues with a fresh cookie; every other session is now invalid.
+  const { csrfToken } = startSession(req, res, user, session.scopeOf(req));
+  res.json({ message: 'Password changed. Other sessions have been logged out.', csrfToken });
 }
 
-module.exports = { register, login, adminLogin, getProfile, updateProfile, changePassword };
+module.exports = { register, login, adminLogin, getSession, logout, getProfile, updateProfile, changePassword };

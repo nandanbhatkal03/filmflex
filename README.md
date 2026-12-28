@@ -168,6 +168,8 @@ All of these go in `backend/.env`. The file is git-ignored; `backend/.env.exampl
 | `MONGODB_URI` | Yes | Local MongoDB: `mongodb://127.0.0.1:27017/flimflex` (the database is created on first use). Atlas: the connection string. In Atlas: **Database → Connect → Drivers**, copy the `mongodb+srv://...` string and put your database user's password in it. Add a database name before the `?`, e.g. `...mongodb.net/flimflex?retryWrites=true&w=majority`. Under **Network Access**, allow your IP (or `0.0.0.0/0` for development). |
 | `JWT_SECRET` | Yes | At least 32 random characters, used to sign login tokens. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. Changing it logs everyone out. |
 | `JWT_EXPIRES_IN` | No | Token lifetime. Default `7d`. |
+| `COOKIE_SECURE` | No | Send the session cookies over HTTPS only. Default `true` in production, `false` otherwise; production refuses `false`. |
+| `COOKIE_SAMESITE` | No | `lax` (default), `strict` or `none`. Keep `lax` when the frontend and API share a site (same domain, any port). Use `none` only if the frontend is on another site; it requires `COOKIE_SECURE=true`. |
 | `ADMIN_EMAIL` | For seeding | Email of the admin account `npm run seed` creates or promotes. Users can never register as admins themselves. |
 | `ADMIN_PASSWORD` | For seeding | At least 8 characters. Used only when the admin is first created. |
 | `ADMIN_NAME` | No | Display name for the admin. Default `FilmFlex Admin`. |
@@ -259,12 +261,18 @@ It creates real test-mode payments and refunds in your Stripe sandbox, and two `
 
 ## API reference
 
-Base URL `http://localhost:5000/api`. Authenticated routes need `Authorization: Bearer <token>`.
+Base URL `http://localhost:5000/api`.
+
+**Sessions.** Login, register and admin login set an HttpOnly session cookie (`ff_user` for customers, `ff_admin` for admins); the token is never in a response body, so page scripts cannot read it. Send requests with credentials (`withCredentials: true` / `credentials: 'include'`). Requests that should use the admin session add the header `X-Auth-Scope: admin`, which lets one browser be logged in as a customer and an admin at once. `GET /users/session` returns the logged-in user; `POST /users/logout` clears the cookie of the request's scope.
+
+**CSRF.** Unsafe requests (POST, PUT, PATCH, DELETE) that carry a session cookie must send `X-CSRF-Token`, matching the `ff_csrf` cookie (double submit). The token comes back in the login, register and session responses (`csrfToken`), and from `GET /csrf`. Without it the API answers `403`.
+
+Request bodies and query strings may not contain keys that start with `$` or contain `.` (MongoDB operators); such requests get `400`.
 
 | Area | Endpoints |
 |---|---|
 | Health | `GET /health` |
-| Users | `POST /users` (register) · `POST /users/login` · `POST /users/admin/login` · `GET/PUT /users/profile` · `PUT /users/profile/password` |
+| Users | `POST /users` (register) · `POST /users/login` · `POST /users/admin/login` · `GET /users/session` · `POST /users/logout` · `GET /csrf` · `GET/PUT /users/profile` · `PUT /users/profile/password` |
 | Password reset | `POST /password/forgot` · `GET /password/validate/:token` · `POST /password/reset` |
 | Movies | `GET /movies` · `GET /movies/genres` · `GET /movies/:id` · admin: `POST /movies`, `PUT/DELETE /movies/:id` |
 | Theaters | `GET /theaters` · `GET /theaters/:id` · `GET /theaters/:id/showtimes` · admin: `POST`, `PUT/DELETE /theaters/:id` |
@@ -280,7 +288,7 @@ Base URL `http://localhost:5000/api`. Authenticated routes need `Authorization: 
 Errors are JSON: `{ "message": "...", ... }`. Status codes:
 - `400`: invalid input;
 - `401`: not logged in;
-- `403`: not allowed;
+- `403`: not allowed, or a missing/wrong CSRF token;
 - `404`: not found, or not yours;
 - `409`: conflict, e.g. a seat is taken (the body lists `unavailableSeats`);
 - `503`: payments not configured.
@@ -288,7 +296,7 @@ Errors are JSON: `{ "message": "...", ... }`. Status codes:
 **Socket.IO** (same origin as the API). Sockets only receive events; every change goes through the REST API.
 - To everyone: `catalog_changed` `{ entity: movie|theater|showtime|promo, action, id? }` and `showtime_availability` `{ showtimeId, availableSeats, totalSeats }`.
 - To a showtime's room (the client emits `join_showtime` / `leave_showtime` with `{ showtimeId }`): `seat_locked`, `seat_unlocked` and `seat_booked` with `{ showtimeId, seats }`.
-- To admins only: `admin_stats_changed` `{ reason, showtimeId? }`. The socket must connect with an admin's token: `io(url, { auth: { token } })`.
+- To admins only: `admin_stats_changed` `{ reason, showtimeId? }`. The server reads the `ff_admin` cookie at the handshake, so connect with `io(url, { withCredentials: true })` after an admin login (and reconnect after logging in or out).
 
 ---
 

@@ -20,6 +20,12 @@ const config = {
   mongodbUri: env.MONGODB_URI,
   jwtSecret: env.JWT_SECRET,
   jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
+  // Session cookies (HttpOnly). Secure is on in production; browsers also accept it on http://localhost.
+  // Use COOKIE_SAMESITE=none (with HTTPS) only when the frontend and API are on different sites.
+  cookie: {
+    secure: bool(env.COOKIE_SECURE, isProd),
+    sameSite: (env.COOKIE_SAMESITE || 'lax').toLowerCase(),
+  },
   frontendUrls: (env.FRONTEND_URL || 'http://localhost:8080')
     .split(',')
     .map((s) => s.trim().replace(/\/$/, ''))
@@ -79,6 +85,12 @@ function validateConfig({ requireDb = true } = {}) {
   if (webhookSecret && !webhookSecret.startsWith('whsec_')) {
     errors.push('STRIPE_WEBHOOK_SECRET must start with whsec_ (printed by `stripe listen`, or shown on the webhook endpoint in the Stripe dashboard).');
   }
+  if (!['lax', 'strict', 'none'].includes(config.cookie.sameSite)) {
+    errors.push('COOKIE_SAMESITE must be lax, strict or none.');
+  } else if (config.cookie.sameSite === 'none' && !config.cookie.secure) {
+    errors.push('COOKIE_SAMESITE=none requires COOKIE_SECURE=true (browsers reject it otherwise).');
+  }
+  if (isProd && !config.cookie.secure) errors.push('COOKIE_SECURE must not be false in production.');
   if (bool(env.PAYMENT_MOCK)) {
     errors.push('PAYMENT_MOCK is not supported. Use Stripe test-mode keys instead.');
   }

@@ -17,9 +17,17 @@ type Socket = {
   connected: boolean;
 };
 
-// The admin token the socket last connected with. The server puts admin sockets in
-// an admin-only room when they connect, so a login afterwards needs a reconnect.
-let connectedAdminToken: string | null = null;
+// Which admin (if any) was logged in when the socket connected. The server reads the
+// HttpOnly ff_admin cookie at the handshake and puts admin sockets in an admin-only
+// room, so a login or logout afterwards needs a reconnect.
+const currentAdminId = (): string | null => {
+  try {
+    return JSON.parse(localStorage.getItem('adminUser') || 'null')?._id ?? null;
+  } catch {
+    return null;
+  }
+};
+let connectedAdminId: string | null = null;
 
 let socketPromise: Promise<Socket | null> | null = null;
 
@@ -31,10 +39,11 @@ function loadClient(): Promise<Socket | null> {
         resolve(
           w.io(API_ORIGIN, {
             transports: ['websocket', 'polling'],
-            // Evaluated on every (re)connect, so it always sends the current admin token.
+            withCredentials: true, // send the session cookies with the handshake
+            // Evaluated on every (re)connect; records who the server will see.
             auth: (cb: (data: object) => void) => {
-              connectedAdminToken = localStorage.getItem('adminToken');
-              cb(connectedAdminToken ? { token: connectedAdminToken } : {});
+              connectedAdminId = currentAdminId();
+              cb({});
             },
           })
         );
@@ -94,9 +103,9 @@ export function subscribeToSeats(showtimeId: string, onUpdate: (u: SeatUpdate) =
 /** What changed: catalog entities, a showtime's seat count, or (admins only) bookings and revenue. */
 export type LiveTopic = 'movie' | 'theater' | 'showtime' | 'promo' | 'availability' | 'stats';
 
-/** Reconnects if the admin token changed since the socket connected (admin login or logout). */
+/** Reconnects if the admin session changed since the socket connected (admin login or logout). */
 async function syncAdminAuth(socket: Socket) {
-  if (localStorage.getItem('adminToken') !== connectedAdminToken) {
+  if (currentAdminId() !== connectedAdminId) {
     socket.disconnect();
     socket.connect();
   }
