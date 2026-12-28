@@ -65,10 +65,13 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, refreshKe
   const onSeatSelectRef = useRef(onSeatSelect);
   onSeatSelectRef.current = onSeatSelect;
 
-  const updateSelected = useCallback((next: string[]) => {
-    setSelected(next);
-    onSeatSelectRef.current(next);
-  }, []);
+  // Tell the parent after each change. (Calling it inside a setSelected updater would
+  // update the parent while this component renders, which React warns about.)
+  useEffect(() => {
+    onSeatSelectRef.current(selected);
+  }, [selected]);
+
+  const updateSelected = setSelected;
 
   const loadLayout = useCallback(async (isFirst: boolean) => {
     try {
@@ -92,9 +95,7 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, refreshKe
       setSelected((prev) => {
         // Keep selections that are still free; on first load, restore seats this user still holds.
         const base = isFirst && prev.length === 0 ? mine : prev;
-        const next = base.filter((id) => status[id] === 'available');
-        onSeatSelectRef.current(next);
-        return next;
+        return base.filter((id) => status[id] === 'available');
       });
     } catch (err: any) {
       setError(err?.response?.status === 404 ? 'This showtime no longer exists.' : 'Failed to load the seat layout. Please try again.');
@@ -114,9 +115,7 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, refreshKe
   useEffect(() => {
     if (unavailableSeats.length) {
       setSelected((prev) => {
-        const next = prev.filter((s) => !unavailableSeats.includes(s));
-        onSeatSelectRef.current(next);
-        return next;
+        return prev.filter((s) => !unavailableSeats.includes(s));
       });
     }
   }, [unavailableSeats]);

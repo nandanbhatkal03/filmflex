@@ -240,6 +240,21 @@ The tests cover:
 
 Frontend checks: `cd frontend && npx tsc --noEmit -p tsconfig.app.json && npm run build`.
 
+**Browser end-to-end test** (`e2e/`). It drives your installed Chrome, headless, through the real app and Stripe's real test-mode Checkout page:
+1. Register, log in, open a movie, pick a showtime and two seats.
+2. Check the total (tickets + 5% fee), pay on Stripe with the test card `4242 4242 4242 4242`, and wait for the webhook to confirm.
+3. Check the confirmation page, then cancel from the profile and wait for the full refund.
+
+Meanwhile, a second customer's browser checks that the seats show as held, booked and freed again live. The test also fails on any JavaScript error. Start the backend (`RATE_LIMIT=false npm run dev`, because each run registers two users), the frontend and `stripe listen`, then:
+
+```bash
+cd e2e
+npm install
+npm test        # set CHROME_PATH if Chrome isn't in the default location
+```
+
+It creates real test-mode payments and refunds in your Stripe sandbox, and two `e2e_`/`watch_` users in your database per run.
+
 ---
 
 ## API reference
