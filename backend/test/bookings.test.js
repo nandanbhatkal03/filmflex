@@ -178,7 +178,7 @@ describe('bookings and Stripe payments', () => {
     assert.equal((await api().post(`/api/showtimes/${showtime._id}/lock-seats`).set(bob.auth).send({ seats: ['E2'] })).status, 200, 'seat released');
   });
 
-  it('ignores live-mode events and sessions that do not belong to FlimFlex', async () => {
+  it('ignores live-mode events and sessions that do not belong to FilmFlex', async () => {
     const { booking, checkout } = await startCheckout(api, alice, showtime._id, ['E3']);
     const live = fake.pay(checkout.sessionId);
     live.livemode = true;
@@ -246,6 +246,28 @@ describe('bookings and Stripe payments', () => {
       await expireHold(booking._id, ['F4']);
       await bookingService.sweep();
       assert.equal((await sendWebhook(api, lateEvent)).body.outcome, 'confirmed');
+      assert.equal((await Booking.findById(booking._id)).status, 'confirmed');
+    });
+
+    it('paid but the webhook never came: flagged once, still pending, confirmed when the event is replayed', async () => {
+      const { booking, checkout } = await startCheckout(api, alice, showtime._id, ['F6']);
+      const event = fake.pay(checkout.sessionId); // Stripe took the money; the event is not delivered
+      await expireHold(booking._id, ['F6']);
+      const warn = console.warn;
+      const warnings = [];
+      console.warn = (msg) => warnings.push(msg);
+      try {
+        await bookingService.sweep();
+        await bookingService.sweep(); // already reported: no second warning, no second Stripe call
+      } finally {
+        console.warn = warn;
+      }
+      const flagged = await Booking.findById(booking._id);
+      assert.equal(flagged.status, 'pending', 'only the signed webhook may confirm it');
+      assert.ok(flagged.payment.awaitingWebhookSince);
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /stripe listen/);
+      assert.equal((await sendWebhook(api, event)).body.outcome, 'confirmed'); // `stripe events resend`
       assert.equal((await Booking.findById(booking._id)).status, 'confirmed');
     });
 

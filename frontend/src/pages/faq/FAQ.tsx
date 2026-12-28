@@ -39,7 +39,7 @@ const FAQ: React.FC = () => {
       },
       {
         question: "How do I get a refund for my tickets?",
-        answer: "When you cancel at least 2 hours before showtime, the full amount, including the convenience fee, is refunded through Stripe to the card you paid with. Banks usually take 5-10 business days to show it. If a show is cancelled by the theater, every booking for it is refunded automatically."
+        answer: "When you cancel at least 2 hours before showtime, the full amount, including the convenience fee, is refunded through Stripe to the card you paid with. Banks usually take 5-10 working days to show it. If a show is cancelled by the theater, every booking for it is refunded automatically."
       }
     ],
     account: [

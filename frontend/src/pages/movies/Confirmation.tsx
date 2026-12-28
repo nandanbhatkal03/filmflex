@@ -127,10 +127,10 @@ const Confirmation: React.FC = () => {
   const isConfirmed = booking.status === 'confirmed';
 
   const shareBooking = async () => {
-    const text = `My FlimFlex booking: ${booking.movieId.title}, ${formatDate(booking.showtimeId.date)} at ${booking.showtimeId.time} (${booking.confirmationCode})`;
+    const text = `My FilmFlex booking: ${booking.movieId.title}, ${formatDate(booking.showtimeId.date)} at ${booking.showtimeId.time} (${booking.confirmationCode})`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: 'FlimFlex booking', text });
+        await navigator.share({ title: 'FilmFlex booking', text });
       } else {
         await navigator.clipboard.writeText(text);
         toast.success('Booking details copied to the clipboard');
@@ -171,7 +171,7 @@ const Confirmation: React.FC = () => {
             </h1>
             <p className="text-gray-400 mb-8">
               {booking.status === 'cancelled'
-                ? 'This booking was cancelled. If you paid, a full refund has been requested and usually arrives in 5-7 working days.'
+                ? 'This booking was cancelled. If you paid, a full refund has been requested and usually arrives in 5-10 working days.'
                 : 'This booking is not active.'}
             </p>
           </>

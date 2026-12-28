@@ -27,7 +27,7 @@ const config = {
   admin: {
     email: env.ADMIN_EMAIL,
     password: env.ADMIN_PASSWORD,
-    name: env.ADMIN_NAME || 'FlimFlex Admin',
+    name: env.ADMIN_NAME || 'FilmFlex Admin',
   },
   stripe: {
     secretKey: env.STRIPE_SECRET_KEY || '',
@@ -41,7 +41,7 @@ const config = {
     port: parseInt(env.EMAIL_PORT, 10) || 587,
     user: env.EMAIL_USER,
     password: env.EMAIL_PASSWORD,
-    from: env.EMAIL_FROM || 'FlimFlex <no-reply@flimflex.local>',
+    from: env.EMAIL_FROM || 'FilmFlex <no-reply@flimflex.local>',
   },
   seatLockMinutes: 5,
   // Stripe Checkout sessions must live at least 30 minutes. The session is created

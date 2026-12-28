@@ -65,7 +65,7 @@ async function start() {
   }
 
   server.listen(config.port, () => {
-    console.log(`[server] FlimFlex API on http://localhost:${config.port}/api (${config.nodeEnv})`);
+    console.log(`[server] FilmFlex API on http://localhost:${config.port}/api (${config.nodeEnv})`);
   });
 
   const shutdown = async (signal) => {

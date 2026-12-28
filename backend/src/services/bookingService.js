@@ -417,12 +417,26 @@ async function handleStripeEvent(event) {
  * refunds it otherwise.
  */
 async function expireStaleCheckouts(now = new Date()) {
-  const stale = await Booking.find({ status: 'pending', expiresAt: { $lte: now } }).select('payment expiresAt');
+  const stale = await Booking.find({
+    status: 'pending',
+    expiresAt: { $lte: now },
+    'payment.awaitingWebhookSince': { $exists: false }, // already reported: the webhook decides
+  }).select('payment expiresAt confirmationCode');
   for (const b of stale) {
     let paymentStatus = b.payment && b.payment.status;
     if (b.payment && b.payment.sessionId && b.payment.status === 'open') {
       const st = await payments.expireCheckoutSession(b.payment.sessionId);
-      if (st === 'complete') continue; // paid at the last moment: the webhook decides
+      if (st === 'complete') {
+        // Paid, but only the signed webhook may confirm it. Say so once, loudly: locally
+        // this almost always means `stripe listen` is not running.
+        await Booking.updateOne({ _id: b._id }, { $set: { 'payment.awaitingWebhookSince': now } });
+        console.warn(
+          `[payment] WARNING: booking ${b.confirmationCode} was paid on Stripe (session ${b.payment.sessionId}) but no webhook has confirmed it. ` +
+            'Is `stripe listen` running (locally) or the webhook endpoint reachable (deployed)? Once it is, replay the ' +
+            'checkout.session.completed event with `stripe events resend <evt_id>` (Stripe dashboard > Developers > Events) and the booking is confirmed or refunded.'
+        );
+        continue;
+      }
       const stripeClosedItAnyway = b.payment.sessionExpiresAt && b.payment.sessionExpiresAt <= now;
       if (st !== 'expired' && !stripeClosedItAnyway) continue; // Stripe unreachable: try again next sweep
       paymentStatus = 'expired';
@@ -493,7 +507,7 @@ async function cancel(bookingId, actor) {
   return {
     message: refundFailed
       ? 'Booking cancelled, but the refund could not be requested automatically. Our team has been notified and will refund you manually.'
-      : 'Booking cancelled. A full refund has been requested and usually arrives in 5-7 working days.',
+      : 'Booking cancelled. A full refund has been requested and usually arrives in 5-10 working days.',
     booking: out,
   };
 }

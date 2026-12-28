@@ -14,7 +14,7 @@ let webhookSecretOverride = null;
 function getClient() {
   if (client) return client;
   if (!config.stripe.secretKey) return null;
-  client = new Stripe(config.stripe.secretKey, { maxNetworkRetries: 2, appInfo: { name: 'FlimFlex' } });
+  client = new Stripe(config.stripe.secretKey, { maxNetworkRetries: 2, appInfo: { name: 'FilmFlex' } });
   return client;
 }
 
@@ -81,7 +81,7 @@ async function createCheckoutSession({ booking, movieTitle, successUrl, cancelUr
       metadata: { bookingId: String(booking._id), confirmationCode: booking.confirmationCode },
       payment_intent_data: {
         metadata: { bookingId: String(booking._id), confirmationCode: booking.confirmationCode },
-        description: `FlimFlex booking ${booking.confirmationCode}`,
+        description: `FilmFlex booking ${booking.confirmationCode}`,
       },
       success_url: successUrl,
       cancel_url: cancelUrl,

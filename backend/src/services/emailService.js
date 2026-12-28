@@ -74,7 +74,7 @@ async function sendPasswordReset(user, resetUrl) {
   }
   return send({
     to: user.email,
-    subject: 'Reset your FlimFlex password',
+    subject: 'Reset your FilmFlex password',
     text: `Hi ${user.name},\n\nReset your password using this link (valid for 1 hour):\n${resetUrl}\n\nIf you didn't ask for this, ignore this email.`,
     html: `<p>Hi ${escapeHtml(user.name)},</p><p>Reset your password using the link below (valid for 1 hour):</p><p><a href="${escapeHtml(resetUrl)}">Reset password</a></p><p>If you didn't ask for this, ignore this email.</p>`,
   });
@@ -94,7 +94,7 @@ async function sendBookingConfirmation(booking, { movie, theater, showtime, foot
   ].filter(Boolean);
   return send({
     to: booking.customerEmail,
-    subject: `FlimFlex booking confirmed: ${movie.title} (${booking.confirmationCode})`,
+    subject: `FilmFlex booking confirmed: ${movie.title} (${booking.confirmationCode})`,
     text: `Hi ${booking.customerName},\n\nYour booking is confirmed.\n\n${lines.join('\n')}\n\n${footer || ''}`,
     html: `<p>Hi ${escapeHtml(booking.customerName)},</p><p>Your booking is confirmed.</p><ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul><p style="color:#888">${escapeHtml(footer || '')}</p>`,
   });
@@ -103,8 +103,8 @@ async function sendBookingConfirmation(booking, { movie, theater, showtime, foot
 async function sendCancellation(booking, { movie, refunded }) {
   return send({
     to: booking.customerEmail,
-    subject: `FlimFlex booking cancelled (${booking.confirmationCode})`,
-    text: `Hi ${booking.customerName},\n\nYour booking for ${movie.title} (seats ${booking.seats.join(', ')}) has been cancelled.${refunded ? ` A full refund of ${formatINR(booking.totalAmount)} has been requested and should reach you in 5-7 working days.` : ''}`,
+    subject: `FilmFlex booking cancelled (${booking.confirmationCode})`,
+    text: `Hi ${booking.customerName},\n\nYour booking for ${movie.title} (seats ${booking.seats.join(', ')}) has been cancelled.${refunded ? ` A full refund of ${formatINR(booking.totalAmount)} has been requested and should reach you in 5-10 working days.` : ''}`,
   });
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "flimflex",
   "version": "1.0.0",
-  "description": "FlimFlex Movie Ticket Booking Application",
+  "description": "FilmFlex Movie Ticket Booking Application",
   "main": "index.js",
   "scripts": {
     "start": "node backend/index.js",

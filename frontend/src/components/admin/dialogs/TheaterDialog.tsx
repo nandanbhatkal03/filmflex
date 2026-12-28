@@ -20,6 +20,7 @@ interface TheaterDialogProps {
     location: string;
     screens: number;
     totalSeats: number;
+    basePrice?: number;
     status: "active" | "maintenance" | "closed";
     description?: string;
     amenities?: string[];
@@ -57,6 +58,7 @@ const TheaterDialog: React.FC<TheaterDialogProps> = ({
     location: theater.location,
     screens: typeof theater.screens === 'number' ? String(theater.screens) : theater.screens as string,
     capacity: theater.totalSeats ? String(theater.totalSeats) : '',
+    basePrice: String(theater.basePrice ?? 250),
     status: theater.status,
     description: theater.description || '',
     amenities: theater.amenities || []

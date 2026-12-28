@@ -41,6 +41,7 @@ interface Theater {
   location: string;
   screens: number;
   totalSeats: number;
+  basePrice?: number;
   status: "active" | "maintenance" | "closed";
   description?: string;
   amenities?: string[];
@@ -143,6 +144,7 @@ const ManageTheaters: React.FC = () => {
         location: data.location,
         screens: parseInt(data.screens),
         totalSeats: parseInt(data.capacity),
+        basePrice: parseInt(data.basePrice),
         status: data.status,
         description: data.description || 'A modern cinema experience',
         amenities: data.amenities || ['Parking', 'Food Court', 'Dolby Sound'],
@@ -177,6 +179,7 @@ const ManageTheaters: React.FC = () => {
           location: data.location,
           screens: parseInt(data.screens),
           totalSeats: parseInt(data.capacity),
+          basePrice: parseInt(data.basePrice),
           status: data.status,
           description: data.description || selectedTheater.description || 'A modern cinema experience',
           amenities: data.amenities || selectedTheater.amenities || ['Parking', 'Food Court', 'Dolby Sound'],

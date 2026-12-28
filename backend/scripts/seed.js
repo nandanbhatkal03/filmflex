@@ -1,5 +1,5 @@
 /**
- * Seeds the database with the FlimFlex sample data, one admin account, the
+ * Seeds the database with the FilmFlex sample data, one admin account, the
  * promo codes and default settings. Safe to run repeatedly: records are
  * matched by title / name / code / slot, so nothing is duplicated.
  *
@@ -127,6 +127,21 @@ async function seedPromos() {
   log(`Promos: ${PROMOS.length}`);
 }
 
+/**
+ * The app was renamed from "FlimFlex" to "FilmFlex". Databases seeded before the
+ * rename still hold the old defaults; replace them, leaving customised values alone.
+ */
+async function renameOldBrand() {
+  const fixes = [
+    [Settings, { siteName: 'FlimFlex' }, { siteName: 'FilmFlex' }],
+    [Settings, { 'emailSettings.emailFooter': '© FlimFlex - Your premier movie ticket booking service.' }, { 'emailSettings.emailFooter': '© FilmFlex - Your premier movie ticket booking service.' }],
+    [User, { name: 'FlimFlex Admin', role: 'admin' }, { name: 'FilmFlex Admin' }],
+  ];
+  let changed = 0;
+  for (const [Model, filter, set] of fixes) changed += (await Model.updateMany(filter, { $set: set })).modifiedCount;
+  if (changed) log(`Renamed ${changed} old "FlimFlex" value(s) to "FilmFlex".`);
+}
+
 async function main() {
   validateConfig();
   await connectDB(config.mongodbUri);
@@ -142,6 +157,7 @@ async function main() {
   await seedShowtimeSchedule();
   await seedPromos();
   await Settings.getSingleton();
+  await renameOldBrand();
   await Promise.all([User, Movie, Theater, Showtime, Booking, Promo, Settings].map((M) => M.syncIndexes()));
   log('Done.');
 }

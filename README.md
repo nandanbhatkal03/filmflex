@@ -1,6 +1,6 @@
-# 🎬 FlimFlex: Movie Ticket Booking
+# 🎬 FilmFlex: Movie Ticket Booking
 
-FlimFlex is a full-stack movie ticket booking app (MongoDB, Express, React, Node.js). Users browse movies, pick a showtime, hold seats for 5 minutes, pay with Stripe Checkout (test mode), and get a confirmation they can print, share or cancel. Admins manage movies, theaters and showtimes and see dashboards built from real bookings.
+FilmFlex is a full-stack movie ticket booking app (MongoDB, Express, React, Node.js). Users browse movies, pick a showtime, hold seats for 5 minutes, pay with Stripe Checkout (test mode), and get a confirmation they can print, share or cancel. Admins manage movies, theaters and showtimes and see dashboards built from real bookings.
 
 Everything here runs on free tiers. Nothing needs a credit card.
 
@@ -71,7 +71,7 @@ Select seats ──► lock (5 min hold) ──► Checkout page (server quote)
 
 **Duplicate events are safe.** Stripe can deliver an event more than once. Each event id is stored once, so a repeat gets `200 {"duplicate": true}` and does nothing. A booking can also only be claimed by one payment, so two concurrent deliveries can't both confirm or refund.
 
-**The 5-minute hold and the 30-minute Stripe minimum.** Stripe won't create a Checkout session that expires in less than 30 minutes. FlimFlex handles this as follows:
+**The 5-minute hold and the 30-minute Stripe minimum.** Stripe won't create a Checkout session that expires in less than 30 minutes. FilmFlex handles this as follows:
 1. Clicking Pay renews the seat hold once, to a fresh 5 minutes.
 2. The Stripe session is created with a 31-minute lifetime.
 3. When the 5-minute hold ends, the server's sweeper closes the Stripe session early (Stripe's expire API), so it can't be paid any more.
@@ -170,7 +170,7 @@ All of these go in `backend/.env`. The file is git-ignored; `backend/.env.exampl
 | `JWT_EXPIRES_IN` | No | Token lifetime. Default `7d`. |
 | `ADMIN_EMAIL` | For seeding | Email of the admin account `npm run seed` creates or promotes. Users can never register as admins themselves. |
 | `ADMIN_PASSWORD` | For seeding | At least 8 characters. Used only when the admin is first created. |
-| `ADMIN_NAME` | No | Display name for the admin. Default `FlimFlex Admin`. |
+| `ADMIN_NAME` | No | Display name for the admin. Default `FilmFlex Admin`. |
 | `STRIPE_SECRET_KEY` | For payments | Stripe dashboard in **Test mode** → **Developers → API keys** → **Secret key** (starts with `sk_test_`). Without it, checkout returns 503 and says why. |
 | `STRIPE_WEBHOOK_SECRET` | For payments | Signing secret for the webhook (starts with `whsec_`). Locally it's printed by `stripe listen` (see below). For a deployed server, create an endpoint under **Developers → Webhooks** pointing to `https://<your-api>/api/payments/stripe/webhook` and copy its signing secret. Without it, payments are disabled, because nothing could confirm them. |
 | `STRIPE_PUBLISHABLE_KEY` | No | Not used: the app redirects to Stripe's hosted page, so the browser needs no Stripe key. If present, it's only checked to make sure it isn't a live key. |
@@ -180,7 +180,7 @@ All of these go in `backend/.env`. The file is git-ignored; `backend/.env.exampl
 | `EMAIL_PROVIDER` | No | `ethereal` (default): free fake inbox. Nothing is delivered, and the server log prints a preview link for each email. `gmail`: real delivery via Gmail (see below). `smtp`: any SMTP server. `none`: no email (password-reset links are printed to the server log). |
 | `EMAIL_USER` / `EMAIL_PASSWORD` | For gmail/smtp | For Gmail: your address and a 16-character **App Password**. Turn on 2-Step Verification, then visit [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). Your normal password won't work. |
 | `EMAIL_HOST` / `EMAIL_PORT` | For smtp | SMTP server and port (default 587). |
-| `EMAIL_FROM` | No | Sender shown on emails. Default `FlimFlex <no-reply@flimflex.local>`. |
+| `EMAIL_FROM` | No | Sender shown on emails. Default `FilmFlex <no-reply@flimflex.local>`. |
 | `RATE_LIMIT` | No | `false` turns off API rate limiting (on by default; always off in tests). |
 | `SWEEP_INTERVAL_MS` | No | How often expired holds are cleaned up and their Stripe sessions closed, and show statuses (scheduled → ongoing → completed) are updated. Default `30000`. |
 | `AUTO_SCHEDULE_DAYS` | No | Days of shows the server keeps generated ahead, today included. Default `7`. Checked at start-up and every hour. `0` turns the automatic schedule off (only admin-created shows). |
@@ -206,7 +206,7 @@ Stripe can't reach `localhost`, so the Stripe CLI forwards test-mode events to y
 
 Each forwarded event and our response (`200`, or `400` for a bad signature) appears in the CLI window. The backend logs one line per event with its outcome, e.g. `checkout.session.completed evt_... : confirmed`.
 
-If you use the same Stripe account for other projects, `stripe listen` forwards their events too. FlimFlex ignores sessions it didn't create (no FlimFlex booking id) and never refunds them.
+If you use the same Stripe account for other projects, `stripe listen` forwards their events too. FilmFlex ignores sessions it didn't create (no FilmFlex booking id) and never refunds them.
 
 ---
 

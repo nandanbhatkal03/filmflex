@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const { config } = require('../config/env');
 
 const DEFAULTS = Object.freeze({
-  siteName: 'FlimFlex',
+  siteName: 'FilmFlex',
   siteDescription: 'Your premier movie ticket booking service',
   contactEmail: 'contact@flimflex.local',
   supportPhone: '',
@@ -24,7 +24,7 @@ const DEFAULTS = Object.freeze({
   },
   emailSettings: {
     senderEmail: 'no-reply@flimflex.local',
-    emailFooter: '© FlimFlex - Your premier movie ticket booking service.',
+    emailFooter: '© FilmFlex - Your premier movie ticket booking service.',
   },
   paymentSettings: {
     currency: 'INR',

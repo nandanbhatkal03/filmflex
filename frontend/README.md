@@ -1,4 +1,4 @@
-# FlimFlex frontend
+# FilmFlex frontend
 
 React + TypeScript + Vite + Tailwind CSS + shadcn/ui.
 
