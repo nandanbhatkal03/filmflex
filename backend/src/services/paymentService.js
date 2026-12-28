@@ -1,6 +1,7 @@
 const Stripe = require('stripe');
 const { config } = require('../config/env');
 const ApiError = require('../utils/ApiError');
+const log = require('../utils/logger').forArea('payment');
 
 /**
  * Thin wrapper around the Stripe SDK (test mode only; live keys are refused at
@@ -47,7 +48,7 @@ function requireClient() {
 }
 
 function gatewayError(err, action) {
-  console.error(`[payment] ${action} failed:`, (err && err.message) || err);
+  log.error({ err }, `${action} failed`);
   return new ApiError(502, `Payment gateway error while trying to ${action}. Please try again.`);
 }
 
@@ -109,7 +110,7 @@ async function expireCheckoutSession(sessionId) {
       const s = await c.checkout.sessions.retrieve(sessionId);
       return s.status;
     } catch (err2) {
-      console.error(`[payment] could not expire session ${sessionId}: ${err.message}; retrieve failed: ${err2.message}`);
+      log.error({ session: sessionId, err, retrieveError: err2.message }, 'could not expire or retrieve a checkout session');
       return 'unknown';
     }
   }
@@ -146,7 +147,7 @@ async function refundPayment(paymentIntentId, amountPaise, { bookingId, reason }
     );
     return { status: mapRefundStatus(r.status), refundId: r.id };
   } catch (err) {
-    console.error(`[payment] refund for ${paymentIntentId} failed: ${err.message}`);
+    log.error({ paymentIntent: paymentIntentId, err }, 'refund failed');
     return { status: 'failed', error: err.message };
   }
 }

@@ -1,4 +1,5 @@
-const { describe, it, before, after, beforeEach } = require('node:test');
+const { describe, it, before, after, beforeEach, mock } = require('node:test');
+const pino = require('pino');
 const assert = require('node:assert/strict');
 const {
   startTestServer, registerUser, createAdmin, createShowtime, moveShowtimeTo, startCheckout, payAndNotify, sendWebhook,
@@ -9,6 +10,7 @@ const WebhookEvent = require('../src/models/WebhookEvent');
 const payments = require('../src/services/paymentService');
 const bookingService = require('../src/services/bookingService');
 const seatService = require('../src/services/seatService');
+const paymentLog = require('../src/utils/logger').forArea('payment');
 
 describe('bookings and Stripe payments', () => {
   let srv;
@@ -334,14 +336,15 @@ describe('bookings and Stripe payments', () => {
       const { booking, checkout } = await startCheckout(api, alice, showtime._id, ['F6']);
       const event = fake.pay(checkout.sessionId); // Stripe took the money; the event is not delivered
       await expireHold(booking._id, ['F6']);
-      const warn = console.warn;
+      // The service logs through pino; capture every warning it writes, whatever the log level.
       const warnings = [];
-      console.warn = (msg) => warnings.push(msg);
+      const capture = pino({ level: 'warn' }, { write: (line) => warnings.push(JSON.parse(line).msg) });
+      const logged = mock.method(paymentLog, 'warn', (...args) => capture.warn(...args));
       try {
         await bookingService.sweep();
         await bookingService.sweep(); // already reported: no second warning, no second Stripe call
       } finally {
-        console.warn = warn;
+        logged.mock.restore();
       }
       const flagged = await Booking.findById(booking._id);
       assert.equal(flagged.status, 'pending', 'only the signed webhook may confirm it');

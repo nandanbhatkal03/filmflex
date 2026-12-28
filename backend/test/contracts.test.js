@@ -72,6 +72,8 @@ describe('API contracts', () => {
 
     // ---- public
     check('GET /api/health', await api().get('/api/health'));
+    check('GET /api/health/live', await api().get('/api/health/live'));
+    check('GET /api/health/ready', await api().get('/api/health/ready'));
     check('GET /api/csrf', await api().get('/api/csrf'));
     check('GET /api/home', await api().get('/api/home'));
     check('GET /api/home/featured', await api().get('/api/home/featured'));

@@ -2,6 +2,7 @@ const Showtime = require('../models/Showtime');
 const ApiError = require('../utils/ApiError');
 const { config } = require('../config/env');
 const socket = require('./socketService');
+const log = require('../utils/logger').forArea('socket');
 
 /**
  * All seat state changes go through this file. Each change is ONE conditional
@@ -214,7 +215,7 @@ async function broadcastCounts(showtimeId, reason) {
     socket.availability(st);
     socket.adminStatsChanged(reason, showtimeId);
   } catch (err) {
-    console.error('[socket] count broadcast failed:', err.message); // never fail a booking over a notification
+    log.error({ err, showtime: String(showtimeId) }, 'seat count broadcast failed'); // never fail a booking over a notification
   }
 }
 

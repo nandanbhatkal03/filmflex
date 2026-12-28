@@ -330,7 +330,10 @@ const ApiErrorBody = z.looseObject({
   detail: z.string().optional(), // development only
   unavailableSeats: z.array(z.string()).optional(), // 409 from lock-seats: seats someone else holds
   notReserved: z.array(z.string()).optional(), // 409 from reserve-seats
+  requestId: z.string().optional(), // 5xx: the id of the request in the server logs
 });
+const Liveness = obj({ status: z.literal('ok'), uptime: z.number() });
+const Readiness = obj({ status: z.enum(['ready', 'not ready']), db: z.enum(['connected', 'disconnected']) });
 const Health = obj({
   status: z.enum(['ok', 'unavailable']),
   db: z.enum(['connected', 'disconnected']),
@@ -351,6 +354,8 @@ const AdminStatsChanged = obj({ reason: z.string(), showtimeId: id.optional() })
 const list = z.array;
 const endpoints = {
   'GET /api/health': Health,
+  'GET /api/health/live': Liveness,
+  'GET /api/health/ready': Readiness,
   'GET /api/csrf': CsrfToken,
 
   'POST /api/users': SessionUser,
@@ -447,6 +452,6 @@ module.exports = {
   Settings, CatalogStatus, ScheduleRebuilt, CatalogImported, ScheduleRebuildResult,
   DashboardStats, RevenueDay, NameValue, TopMovie, MonthRevenue, AgeGroup, WeekdayTickets, DailyTicketSales,
   ShowtimeRevenue, MovieRevenue, HistoricalRevenueDay,
-  Message, Deleted, ApiErrorBody, Health,
+  Message, Deleted, ApiErrorBody, Health, Liveness, Readiness,
   SeatEvent, CatalogChanged, ShowtimeAvailability, AdminStatsChanged,
 };

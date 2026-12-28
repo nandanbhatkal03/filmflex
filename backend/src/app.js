@@ -12,12 +12,33 @@ const { apiLimiter } = require('./middleware/rateLimit');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 const payments = require('./services/paymentService');
 const { stripeWebhook } = require('./controllers/paymentController');
+const pinoHttp = require('pino-http');
+const { logger, requestId } = require('./utils/logger');
+
+/** Health probes run every few seconds; logging each one would drown the real traffic. */
+const PROBES = new Set(['/api/health', '/api/health/live', '/api/health/ready']);
 
 function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  // One log line per request (method, path, status, time) with an id that is also sent back
+  // as X-Request-Id; everything logged during the request through req.log carries that id.
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: requestId,
+      autoLogging: { ignore: (req) => PROBES.has(req.url.split('?')[0]) },
+      customSuccessMessage: (req, res) => `${req.method} ${req.originalUrl || req.url} ${res.statusCode}`,
+      customErrorMessage: (req, res) => `${req.method} ${req.originalUrl || req.url} ${res.statusCode}`,
+      customLogLevel: (_req, res, err) => (err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info'),
+      serializers: {
+        req: (req) => ({ id: req.id, method: req.method, url: req.url }),
+        res: (res) => ({ statusCode: res.statusCode }),
+      },
+    })
+  );
   // credentials: the browser sends the session cookies; only FRONTEND_URL origins are allowed.
   // exposedHeaders: lets the frontend read the pagination headers of list responses.
   app.use(cors({ origin: config.frontendUrls, credentials: true, exposedHeaders: PAGINATION_HEADERS }));
@@ -29,7 +50,14 @@ function createApp() {
   app.use(rejectOperatorKeys);
   app.use(csrfProtection);
 
-  // 503 while MongoDB is unreachable, so a load balancer or uptime monitor sees the outage.
+  // Liveness: the process is up and serving (a container orchestrator restarts it otherwise).
+  app.get('/api/health/live', (_req, res) => res.json({ status: 'ok', uptime: Math.round(process.uptime()) }));
+  // Readiness: it can do real work, i.e. MongoDB is reachable. 503 takes it out of rotation.
+  app.get('/api/health/ready', (_req, res) => {
+    const ready = mongoose.connection.readyState === 1;
+    res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not ready', db: ready ? 'connected' : 'disconnected' });
+  });
+  // Summary for people and uptime monitors: 503 while MongoDB is unreachable.
   app.get('/api/health', (_req, res) => {
     const dbUp = mongoose.connection.readyState === 1;
     res.status(dbUp ? 200 : 503).json({

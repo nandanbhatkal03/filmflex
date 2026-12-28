@@ -2,6 +2,7 @@ const { ZodError } = require('zod');
 const mongoose = require('mongoose');
 const { config } = require('../config/env');
 const ApiError = require('../utils/ApiError');
+const { logger } = require('../utils/logger');
 
 function notFound(req, _res, next) {
   next(ApiError.notFound(`Route not found: ${req.method} ${req.originalUrl}`));
@@ -42,8 +43,10 @@ function errorHandler(err, req, res, _next) {
   }
 
   if (status >= 500) {
-    console.error(`[error] ${req.method} ${req.originalUrl}:`, err);
+    (req.log || logger).error({ err }, 'request failed');
     if (!config.isProd && err && err.message) body.detail = err.message;
+    // Quote this id when reporting the problem: it finds the full error in the logs.
+    if (req.id) body.requestId = String(req.id);
   }
   res.status(status).json(body);
 }

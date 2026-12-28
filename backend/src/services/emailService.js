@@ -1,6 +1,7 @@
 const nodemailer = require('nodemailer');
 const { config } = require('../config/env');
 const { formatINR } = require('../utils/format');
+const log = require('../utils/logger').forArea('email');
 
 let transporterPromise = null;
 let lastPreviewUrl = null;
@@ -29,7 +30,7 @@ async function buildTransporter() {
         return nodemailer.createTransport({ host: 'smtp.ethereal.email', port: 587, auth: { user: e.user, pass: e.password } });
       }
       const account = await nodemailer.createTestAccount();
-      console.log(`[email] Ethereal test inbox created: ${account.user} (log in at https://ethereal.email with password ${account.pass})`);
+      log.info(`Ethereal test inbox created: ${account.user} (log in at https://ethereal.email with password ${account.pass})`);
       return nodemailer.createTransport({ host: account.smtp.host, port: account.smtp.port, secure: account.smtp.secure, auth: { user: account.user, pass: account.pass } });
     }
   }
@@ -38,7 +39,7 @@ async function buildTransporter() {
 function getTransporter() {
   if (!transporterPromise) {
     transporterPromise = buildTransporter().catch((err) => {
-      console.warn(`[email] Could not set up the "${config.email.provider}" transport: ${err.message}`);
+      log.warn({ provider: config.email.provider, err }, 'could not set up the email transport');
       transporterPromise = null;
       return null;
     });
@@ -55,11 +56,11 @@ async function send({ to, subject, text, html }) {
     const preview = nodemailer.getTestMessageUrl(info);
     if (preview) {
       lastPreviewUrl = preview;
-      console.log(`[email] "${subject}" to ${to}. Preview: ${preview}`);
+      log.info({ subject, to, preview }, 'email sent to the Ethereal test inbox');
     }
     return { sent: true, preview: preview || null };
   } catch (err) {
-    console.warn(`[email] Failed to send "${subject}" to ${to}: ${err.message}`);
+    log.warn({ subject, to, err }, 'email not sent');
     return { sent: false, reason: err.message };
   }
 }
@@ -70,7 +71,7 @@ function escapeHtml(s) {
 
 async function sendPasswordReset(user, resetUrl) {
   if (config.email.provider === 'none' && !config.isProd) {
-    console.log(`[email] Password reset link for ${user.email}: ${resetUrl}`);
+    log.info({ to: user.email, resetUrl }, 'password reset link (EMAIL_PROVIDER=none, development only)');
   }
   return send({
     to: user.email,

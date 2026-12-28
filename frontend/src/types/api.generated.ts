@@ -560,6 +560,7 @@ export interface ApiErrorBody {
   detail?: string;
   unavailableSeats?: string[];
   notReserved?: string[];
+  requestId?: string;
   [k: string]: unknown | undefined;
 }
 export interface Health {
@@ -567,6 +568,14 @@ export interface Health {
   db: 'connected' | 'disconnected';
   stripe: string;
   email: string;
+}
+export interface Liveness {
+  status: 'ok';
+  uptime: number;
+}
+export interface Readiness {
+  status: 'ready' | 'not ready';
+  db: 'connected' | 'disconnected';
 }
 export interface SeatEvent {
   showtimeId: string;
@@ -830,6 +839,8 @@ export interface PaymentSettingsBody {
 /** Every route and the body it answers with on success. */
 export interface ApiEndpoints {
   'GET /api/health': Health;
+  'GET /api/health/live': Liveness;
+  'GET /api/health/ready': Readiness;
   'GET /api/csrf': CsrfToken;
   'POST /api/users': SessionUser;
   'POST /api/users/login': SessionUser;

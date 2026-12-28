@@ -201,6 +201,8 @@ All of these go in `backend/.env`. The file is git-ignored; `backend/.env.exampl
 | `STRIPE_PUBLISHABLE_KEY` | No | Not used: the app redirects to Stripe's hosted page, so the browser needs no Stripe key. If present, it's only checked to make sure it isn't a live key. |
 | `PORT` | No | API port. Default `5000`. |
 | `NODE_ENV` | No | `development` (default) or `production`. |
+| `LOG_LEVEL` | No | `info` (default), `debug`, `warn`, `error`, `fatal` or `silent`. Tests are silent unless you set it. |
+| `LOG_FORMAT` | No | `json` prints JSON lines in development too. Production always prints JSON; development prints readable colored lines. |
 | `FRONTEND_URL` | No | Where the React app runs. Default `http://localhost:8080`. Used for CORS and for Stripe's return links. Separate several origins with commas; the first one is used for return links. |
 | `EMAIL_PROVIDER` | No | `ethereal` (default): free fake inbox. Nothing is delivered, and the server log prints a preview link for each email. `gmail`: real delivery via Gmail (see below). `smtp`: any SMTP server. `none`: no email (password-reset links are printed to the server log). |
 | `EMAIL_USER` / `EMAIL_PASSWORD` | For gmail/smtp | For Gmail: your address and a 16-character **App Password**. Turn on 2-Step Verification, then visit [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). Your normal password won't work. |
@@ -259,6 +261,7 @@ The tests cover:
 - cancel-pending, the 2-hour cancellation rule, and refund-failure updates;
 - promo codes;
 - pagination (headers, links, clamped limits, no repeats across pages), server-side search, and health returning 503 when the database is down;
+- request ids (kept from a well-formed `X-Request-Id`, otherwise generated), 5xx errors logged with the request id returned to the caller, liveness and readiness probes;
 - non-admins calling admin routes (401/403);
 - admin catalog rules and dashboard revenue;
 - the automatic schedule (every active screen filled once, admin shows untouched, booked shows kept on rebuild, statuses, pricing) and hiding started shows;
@@ -325,7 +328,14 @@ A `limit` above the maximum is reduced to it, so no request returns an unbounded
 
 `GET /showtimes?grouped=true` is nested by theater, so it is bounded by day instead: the given `date`, or today. `GET /movies?search=` matches title or genre. `GET /showtimes?search=` matches movie title or theater name.
 
-**Health.** `GET /health` answers `200` while MongoDB is connected and `503 {"status": "unavailable"}` while it is not, so uptime monitors and load balancers see an outage.
+**Health.**
+- `GET /health`: a summary for people and uptime monitors (database, Stripe and email status). `200` while MongoDB is connected, `503 {"status": "unavailable"}` while it is not.
+- `GET /health/live`: liveness. Always `200` while the process serves requests; a container platform restarts the process when it stops answering.
+- `GET /health/ready`: readiness. `200` when MongoDB is reachable, `503` otherwise, so a load balancer stops sending traffic to that instance until it recovers.
+
+**Logs and request ids.** The API logs with [pino](https://getpino.io): one line per request (method, path, status, time) plus application events (payments, refunds, emails, schedule), each tagged with an `area`. Production prints JSON lines that any log collector can read; development prints readable lines. Cookies, CSRF tokens and passwords are never logged. Every response carries `X-Request-Id` (a caller's well-formed id is kept, otherwise one is generated), and every log line written during that request carries the same id. A `500` body includes `requestId`, so a user's error report leads straight to the log line. Health probes are not logged.
+
+**Monitoring (free).** Point a free uptime monitor, such as UptimeRobot's free plan (no card) or a scheduled GitHub Actions workflow, at `https://<your-api>/api/health`. It alerts on `503` (database down) or no answer (process down).
 
 **Sessions.** Login, register and admin login set an HttpOnly session cookie (`ff_user` for customers, `ff_admin` for admins); the token is never in a response body, so page scripts cannot read it. Send requests with credentials (`withCredentials: true` / `credentials: 'include'`). Requests that should use the admin session add the header `X-Auth-Scope: admin`, which lets one browser be logged in as a customer and an admin at once. `GET /users/session` returns the logged-in user; `POST /users/logout` clears the cookie of the request's scope.
 
@@ -335,7 +345,7 @@ Request bodies and query strings may not contain keys that start with `$` or con
 
 | Area | Endpoints |
 |---|---|
-| Health | `GET /health` |
+| Health | `GET /health` · `GET /health/live` · `GET /health/ready` |
 | Users | `POST /users` (register) · `POST /users/login` · `POST /users/admin/login` · `GET /users/session` · `POST /users/logout` · `GET /csrf` · `GET/PUT /users/profile` · `PUT /users/profile/password` |
 | Password reset | `POST /password/forgot` · `GET /password/validate/:token` · `POST /password/reset` |
 | Movies | `GET /movies` · `GET /movies/genres` · `GET /movies/:id` · admin: `POST /movies`, `PUT/DELETE /movies/:id` |
@@ -355,7 +365,8 @@ Errors are JSON: `{ "message": "...", ... }`. Status codes:
 - `403`: not allowed, or a missing/wrong CSRF token;
 - `404`: not found, or not yours;
 - `409`: conflict, e.g. a seat is taken (the body lists `unavailableSeats`);
-- `503`: payments not configured, or (on `/health`) the database is unreachable.
+- `500`: a server fault. The body has `requestId`, which matches the `X-Request-Id` header and the server log;
+- `503`: payments not configured, or (on `/health` and `/health/ready`) the database is unreachable.
 
 **Socket.IO** (same origin as the API). Sockets only receive events; every change goes through the REST API.
 - To everyone: `catalog_changed` `{ entity: movie|theater|showtime|promo, action, id? }` and `showtime_availability` `{ showtimeId, availableSeats, totalSeats }`.
