@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { 
   Search,
-  Filter,
   Edit,
   Trash,
   Plus,
@@ -34,8 +33,10 @@ import {
 import ShowtimeDialog from "@/components/admin/dialogs/ShowtimeDialog";
 import DeleteConfirmationDialog from "@/components/admin/dialogs/DeleteConfirmationDialog";
 import { ShowtimeFormData } from "@/components/admin/forms/ShowtimeForm";
-import { adminShowtimesAPI, apiErrorMessage, authAPI } from "@/utils/api";
-import { useLiveRefresh } from "@/hooks/use-live-refresh";
+import { adminShowtimesAPI, apiErrorMessage } from "@/utils/api";
+import { useAdminShowtimePage, useInvalidatingMutation } from "@/hooks/queries";
+import { qk } from "@/hooks/query-keys";
+import { statusOf } from "@/lib/query-client";
 import CatalogSyncButton from "@/components/admin/CatalogSyncButton";
 import { format, parseISO } from "date-fns";
 
@@ -63,22 +64,27 @@ interface Showtime {
 
 const PAGE_SIZE = 50;
 
+/** What the API takes to create or update a showtime. */
+type ShowtimePayload = {
+  movieId: string;
+  theaterId: string;
+  screen: string;
+  date: string;
+  time: string;
+  totalSeats: number;
+  price: number;
+  status: ShowtimeFormData["status"];
+};
+
 const ManageShowtimes: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [selectedShowtime, setSelectedShowtime] = useState<Showtime | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showtimes, setShowtimes] = useState<Showtime[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string>("");
-  const { tick, isLiveUpdate } = useLiveRefresh(["showtime", "availability", "movie", "theater"]);
   // The API pages and searches showtimes (there are hundreds once the schedule runs).
   const [page, setPage] = useState(1);
-  const [pageInfo, setPageInfo] = useState({ total: 0, totalPages: 1 });
   const [search, setSearch] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
     const t = setTimeout(() => {
       setSearch(searchTerm.trim());
@@ -86,64 +92,46 @@ const ManageShowtimes: React.FC = () => {
     }, 300);
     return () => clearTimeout(t);
   }, [searchTerm]);
-  
-  // Fetch showtimes from the backend
-  useEffect(() => {
-    const quiet = isLiveUpdate();
-    const fetchShowtimes = async () => {
-      try {
-        if (!quiet) setIsLoading(true);
-        
-        // The admin session cookie is HttpOnly; the stored admin profile says whether one exists (the API re-checks).
-        const adminSession = authAPI.getCurrentAdmin();
-        if (!adminSession) {
-          setError("You must be logged in as an admin to view this page.");
-          toast.error("Authentication required");
-          return;
-        }
-        
-        const result = await adminShowtimesAPI.getPage<Showtime>(page, search ? { search } : {}, PAGE_SIZE);
-        if (Array.isArray(result.items)) {
-          setShowtimes(result.items);
-          setPageInfo({ total: result.total, totalPages: result.totalPages });
-          if (page > result.totalPages) setPage(result.totalPages); // e.g. the last row of the last page was deleted
-          setError("");
-        } else {
-          setShowtimes([]);
-          setError("Invalid data format received from server");
-        }
-      } catch (err: any) {
-        console.error("Error fetching showtimes:", err);
-        if (quiet) return; // keep the list shown; the next update will retry
-        if (err?.response?.status === 401) {
-          setError("You are not authorized to view this page. Please log in as an admin.");
-          toast.error("Authentication failed");
-        } else {
-          setError("Failed to load showtimes. Please try again.");
-          toast.error("Failed to load showtimes");
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    };
 
-    fetchShowtimes();
-  }, [tick, page, search, reloadKey]);
+  // Live: show, seat-count, movie and theater changes invalidate this query (LiveQuerySync).
+  const showtimesQuery = useAdminShowtimePage<Showtime>(page, search, PAGE_SIZE);
+  const showtimes = showtimesQuery.data?.items ?? [];
+  const pageInfo = { total: showtimesQuery.data?.total ?? 0, totalPages: showtimesQuery.data?.totalPages ?? 1 };
+  const isLoading = showtimesQuery.isPending;
+  const error = showtimesQuery.isError
+    ? statusOf(showtimesQuery.error) === 401
+      ? "You are not authorized to view this page. Please log in as an admin."
+      : "Failed to load showtimes. Please try again."
+    : "";
+  // The last row of the last page was deleted: step back a page.
+  useEffect(() => {
+    if (page > pageInfo.totalPages) setPage(pageInfo.totalPages);
+  }, [page, pageInfo.totalPages]);
+
+  // Writes refresh every showtime list in the cache (this table, the public pages, theater pages).
+  const changed = [qk.showtimes.all, qk.theaters.all, qk.admin.all];
+  const createShowtime = useInvalidatingMutation((payload: ShowtimePayload) => adminShowtimesAPI.create(payload), changed);
+  const updateShowtime = useInvalidatingMutation(
+    ({ id, payload }: { id: string; payload: ShowtimePayload }) => adminShowtimesAPI.update(id, payload),
+    changed,
+  );
+  const deleteShowtime = useInvalidatingMutation((id: string) => adminShowtimesAPI.delete(id), changed);
+  const isSubmitting = createShowtime.isPending || updateShowtime.isPending || deleteShowtime.isPending;
 
   const getStatusBadgeClass = (status?: string) => {
-    if (!status) return 'bg-gray-500/20 text-gray-500';
+    if (!status) return 'bg-gray-500/20 text-gray-400';
     
     switch (status) {
       case 'scheduled':
         return 'bg-blue-500/20 text-blue-500';
       case 'ongoing':
-        return 'bg-green-500/20 text-green-500';
+        return 'bg-green-500/20 text-green-400';
       case 'completed':
-        return 'bg-gray-500/20 text-gray-500';
+        return 'bg-gray-500/20 text-gray-400';
       case 'cancelled':
         return 'bg-red-500/20 text-red-500';
       default:
-        return 'bg-gray-500/20 text-gray-500';
+        return 'bg-gray-500/20 text-gray-400';
     }
   };
 
@@ -161,45 +149,33 @@ const ManageShowtimes: React.FC = () => {
     status: data.status,
   });
 
-  const reload = async () => setReloadKey((k) => k + 1);
 
   const handleAddShowtime = async (data: ShowtimeFormData) => {
     try {
-      setIsSubmitting(true);
-      await adminShowtimesAPI.create(toPayload(data));
-      await reload();
+      await createShowtime.mutateAsync(toPayload(data));
       setIsAddDialogOpen(false);
       toast.success("Showtime added");
     } catch (error) {
       toast.error(`Could not add showtime: ${apiErrorMessage(error)}`);
-    } finally {
-      setIsSubmitting(false);
     }
   };
 
   const handleEditShowtime = async (data: ShowtimeFormData) => {
     if (!selectedShowtime) return;
     try {
-      setIsSubmitting(true);
-      await adminShowtimesAPI.update(selectedShowtime._id, toPayload(data));
-      await reload();
+      await updateShowtime.mutateAsync({ id: selectedShowtime._id, payload: toPayload(data) });
       setIsEditDialogOpen(false);
       setSelectedShowtime(null);
       toast.success("Showtime updated");
     } catch (error) {
       toast.error(`Could not update showtime: ${apiErrorMessage(error)}`);
-    } finally {
-      setIsSubmitting(false);
     }
   };
 
   const handleDeleteShowtime = async () => {
     try {
-      setIsSubmitting(true);
-
       if (selectedShowtime) {
-        await adminShowtimesAPI.delete(selectedShowtime._id);
-        await reload();
+        await deleteShowtime.mutateAsync(selectedShowtime._id);
 
         setIsDeleteDialogOpen(false);
         setSelectedShowtime(null);
@@ -207,22 +183,20 @@ const ManageShowtimes: React.FC = () => {
       }
     } catch (error) {
       toast.error(`Could not delete showtime: ${apiErrorMessage(error)}`);
-    } finally {
-      setIsSubmitting(false);
     }
   };
   
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
           <div>
             <CardTitle>Manage Showtimes</CardTitle>
             <CardDescription>
               Add, edit, or remove showtimes for movies across theaters.
             </CardDescription>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <CatalogSyncButton action="rebuild-schedule" />
             <Button onClick={() => setIsAddDialogOpen(true)}>
               <Plus className="h-4 w-4 mr-2" />
@@ -233,7 +207,7 @@ const ManageShowtimes: React.FC = () => {
         <CardContent>
           <div className="flex items-center gap-4 mb-6">
             <div className="relative flex-1">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
               <Input
                 type="search"
                 placeholder="Search showtimes by movie or theater..."
@@ -242,14 +216,11 @@ const ManageShowtimes: React.FC = () => {
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
-            <Button variant="outline" size="icon">
-              <Filter className="h-4 w-4" />
-            </Button>
           </div>
 
           {isLoading ? (
             <div className="flex justify-center items-center py-10">
-              <Loader2 className="h-8 w-8 animate-spin text-filmflex-primary" />
+              <Loader2 className="h-8 w-8 animate-spin text-filmflex-primary-text" />
             </div>
           ) : error ? (
             <div className="py-10 text-center">
@@ -264,7 +235,7 @@ const ManageShowtimes: React.FC = () => {
             </div>
           ) : filteredShowtimes.length === 0 ? (
             <div className="py-10 text-center">
-              <p className="text-gray-500">
+              <p className="text-gray-400">
                 No showtimes found. Try adjusting your search or add a new showtime.
               </p>
             </div>
@@ -345,23 +316,25 @@ const ManageShowtimes: React.FC = () => {
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8"
+                        aria-label="Edit showtime"
                         onClick={() => {
                           setSelectedShowtime(showtime);
                           setIsEditDialogOpen(true);
                         }}
                       >
-                        <Edit className="h-4 w-4" />
+                        <Edit className="h-4 w-4" aria-hidden="true" />
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-red-500"
+                        aria-label="Delete showtime"
                         onClick={() => {
                           setSelectedShowtime(showtime);
                           setIsDeleteDialogOpen(true);
                         }}
                       >
-                        <Trash className="h-4 w-4" />
+                        <Trash className="h-4 w-4" aria-hidden="true" />
                       </Button>
                     </TableCell>
                   </TableRow>

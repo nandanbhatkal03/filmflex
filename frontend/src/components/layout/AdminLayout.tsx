@@ -1,6 +1,8 @@
 
 import React, { useEffect, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
+import { Suspense } from "react";
+import PageLoader from "@/components/PageLoader";
 import AdminSidebar from "./AdminSidebar";
 import AdminHeader from "./AdminHeader";
 import { useToast } from "@/hooks/use-toast";
@@ -52,10 +54,14 @@ const AdminLayout: React.FC = () => {
   return (
     <div className="flex min-h-screen bg-filmflex-dark">
       <AdminSidebar />
-      <div className="flex flex-col flex-1">
+      {/* min-w-0 lets wide tables scroll inside their own box instead of widening the page. */}
+      <div className="flex flex-col flex-1 min-w-0">
         <AdminHeader />
-        <main className="flex-grow p-6">
-          <Outlet />
+        <main className="flex-grow p-4 md:p-6">
+          {/* The page chunk loads inside the layout, so the navigation stays put. */}
+          <Suspense fallback={<PageLoader />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

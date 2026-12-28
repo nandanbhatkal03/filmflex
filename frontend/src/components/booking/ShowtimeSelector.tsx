@@ -60,7 +60,7 @@ const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({ showtimes, onSelect
     return (
       <div>
         <h3 className="text-lg font-medium mb-4 flex items-center">
-          <Calendar className="mr-2 h-5 w-5 text-filmflex-primary" />
+          <Calendar className="mr-2 h-5 w-5 text-filmflex-primary-text" />
           Select Date & Time
         </h3>
         <p className="text-gray-400">No upcoming showtimes for this movie yet.</p>
@@ -71,7 +71,7 @@ const ShowtimeSelector: React.FC<ShowtimeSelectorProps> = ({ showtimes, onSelect
   return (
     <div>
       <h3 className="text-lg font-medium mb-4 flex items-center">
-        <Calendar className="mr-2 h-5 w-5 text-filmflex-primary" />
+        <Calendar className="mr-2 h-5 w-5 text-filmflex-primary-text" />
         Select Date & Time
       </h3>
 

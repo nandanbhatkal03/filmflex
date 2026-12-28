@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { CalendarSync, CloudDownload, Loader2 } from "lucide-react";
-import { adminCatalogAPI, apiErrorMessage, type CatalogStatus } from "@/utils/api";
+import { adminCatalogAPI, apiErrorMessage } from "@/utils/api";
+import { useCatalogStatus, useInvalidatingMutation } from "@/hooks/queries";
+import { qk } from "@/hooks/query-keys";
 
 type Props = { action: "import-tmdb" | "rebuild-schedule" };
 
@@ -11,12 +13,12 @@ type Props = { action: "import-tmdb" | "rebuild-schedule" };
  * The lists update by themselves afterwards: the server broadcasts the changes.
  */
 const CatalogSyncButton: React.FC<Props> = ({ action }) => {
-  const [status, setStatus] = useState<CatalogStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    adminCatalogAPI.getStatus().then(setStatus).catch(() => setStatus(null));
-  }, []);
+  const status = useCatalogStatus().data ?? null;
+  // The server also broadcasts the changes; invalidating here refreshes this tab at once.
+  const changed = [qk.movies.all, qk.showtimes.all, qk.home, qk.theaters.all, qk.admin.all];
+  const importTmdb = useInvalidatingMutation(() => adminCatalogAPI.importTmdb(), changed);
+  const rebuildSchedule = useInvalidatingMutation(() => adminCatalogAPI.rebuildSchedule(), changed);
+  const busy = importTmdb.isPending || rebuildSchedule.isPending;
 
   const isImport = action === "import-tmdb";
   const available = status ? (isImport ? status.tmdbConfigured : status.autoScheduleDays > 0) : false;
@@ -31,23 +33,20 @@ const CatalogSyncButton: React.FC<Props> = ({ action }) => {
         : "The automatic schedule is off (AUTO_SCHEDULE_DAYS=0)";
 
   const run = async () => {
-    setBusy(true);
     try {
       if (isImport) {
-        const { movies, showtimes } = await adminCatalogAPI.importTmdb();
+        const { movies, showtimes } = await importTmdb.mutateAsync(undefined);
         toast.success(
           `TMDB: ${movies.created} new, ${movies.updated} updated` +
             (movies.skipped ? `, ${movies.skipped} skipped (no poster or synopsis)` : "") +
             `. Schedule: ${showtimes.created} shows added.`
         );
       } else {
-        const { showtimes } = await adminCatalogAPI.rebuildSchedule();
+        const { showtimes } = await rebuildSchedule.mutateAsync(undefined);
         toast.success(`Schedule refreshed: ${showtimes.removed} unbooked shows replaced, ${showtimes.created} created.`);
       }
     } catch (err) {
       toast.error(apiErrorMessage(err, isImport ? "TMDB import failed." : "Could not refresh the schedule."));
-    } finally {
-      setBusy(false);
     }
   };
 

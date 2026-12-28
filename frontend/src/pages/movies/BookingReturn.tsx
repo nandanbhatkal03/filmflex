@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { qk } from '@/hooks/query-keys';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AlertCircle, Loader2, XCircle } from 'lucide-react';
@@ -37,6 +39,16 @@ const REFUND_REASONS: Record<string, string> = {
   payment_mismatch: 'The payment did not match the booking.',
 };
 
+/** How a booking we are waiting on was settled, or null while it is still pending. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- booking shape is typed in the A3 group
+function outcomeOf(b: any): 'confirmed' | 'refunded' | 'ended' | null {
+  if (!b) return null;
+  if (b.status === 'confirmed') return 'confirmed';
+  if (b.status === 'cancelled' && b.payment?.paymentIntentId) return 'refunded';
+  if ((b.status === 'expired' || b.status === 'cancelled') && b.payment?.status === 'expired') return 'ended';
+  return null;
+}
+
 const readPending = (): PendingCheckout | null => {
   try {
     return JSON.parse(sessionStorage.getItem('pendingCheckout') || 'null');
@@ -54,7 +66,6 @@ const BookingReturn: React.FC = () => {
   const backToSeats = pending?.movieId ? `/movies/${pending.movieId}` : '/movies';
   const [view, setView] = useState<View>(cancelledOnStripe ? { kind: 'cancelled' } : { kind: 'waiting' });
   const [busy, setBusy] = useState(false);
-  const started = useRef(Date.now());
 
   const finish = useCallback(() => {
     sessionStorage.removeItem('pendingCheckout');
@@ -62,45 +73,42 @@ const BookingReturn: React.FC = () => {
     localStorage.removeItem('appliedOffer');
   }, []);
 
-  // Wait for the webhook to confirm (or refund) the booking.
+  // Wait for the webhook to confirm (or refund) the booking: poll every 2 s until it is settled.
+  const bookingQuery = useQuery({
+    queryKey: qk.bookings.detail(bookingId),
+    queryFn: () => bookingsAPI.getBookingById(bookingId),
+    enabled: !cancelledOnStripe && Boolean(bookingId),
+    staleTime: 0,
+    retry: false,
+    refetchInterval: (query) => (query.state.status === 'error' || outcomeOf(query.state.data) ? false : POLL_MS),
+  });
+
+  useEffect(() => {
+    const b = bookingQuery.data;
+    const outcome = outcomeOf(b);
+    if (outcome === 'confirmed') {
+      finish();
+      toast.success('Payment received. Your booking is confirmed!');
+      navigate(`/confirmation/${b.confirmationCode}`, { replace: true });
+    } else if (outcome === 'refunded') {
+      finish();
+      setView({ kind: 'refunded', message: REFUND_REASONS[b.cancelReason] || 'The booking could not be completed.' });
+    } else if (outcome === 'ended') {
+      finish();
+      setView({ kind: 'ended', message: 'The payment was not completed before your seat hold ended, so you have not been charged.' });
+    }
+  }, [bookingQuery.data, finish, navigate]);
+
+  useEffect(() => {
+    if (bookingQuery.isError) setView({ kind: 'error', message: apiErrorMessage(bookingQuery.error, 'Could not check your booking.') });
+  }, [bookingQuery.isError, bookingQuery.error]);
+
+  // Still waiting after 45 s: say so (usually the webhook forwarder is not running).
   useEffect(() => {
     if (cancelledOnStripe || !bookingId) return;
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const b = await bookingsAPI.getBookingById(bookingId);
-        if (stop) return;
-        if (b.status === 'confirmed') {
-          finish();
-          toast.success('Payment received. Your booking is confirmed!');
-          navigate(`/confirmation/${b.confirmationCode}`, { replace: true });
-          return;
-        }
-        if (b.status === 'cancelled' && b.payment?.paymentIntentId) {
-          finish();
-          setView({ kind: 'refunded', message: REFUND_REASONS[b.cancelReason] || 'The booking could not be completed.' });
-          return;
-        }
-        if ((b.status === 'expired' || b.status === 'cancelled') && b.payment?.status === 'expired') {
-          finish();
-          setView({ kind: 'ended', message: 'The payment was not completed before your seat hold ended, so you have not been charged.' });
-          return;
-        }
-        if (Date.now() - started.current > SLOW_AFTER_MS) setView({ kind: 'slow' });
-      } catch (err) {
-        if (stop) return;
-        setView({ kind: 'error', message: apiErrorMessage(err, 'Could not check your booking.') });
-        return;
-      }
-      timer = setTimeout(poll, POLL_MS);
-    };
-    poll();
-    return () => {
-      stop = true;
-      clearTimeout(timer);
-    };
-  }, [bookingId, cancelledOnStripe, finish, navigate]);
+    const t = setTimeout(() => setView((v) => (v.kind === 'waiting' ? { kind: 'slow' } : v)), SLOW_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [bookingId, cancelledOnStripe]);
 
   const tryAgain = async () => {
     setBusy(true);
@@ -139,7 +147,7 @@ const BookingReturn: React.FC = () => {
     case 'waiting':
     case 'slow':
       return (
-        <Panel icon={<Loader2 className="h-14 w-14 animate-spin text-filmflex-primary" />} title="Confirming your payment">
+        <Panel icon={<Loader2 className="h-14 w-14 animate-spin text-filmflex-primary-text" />} title="Confirming your payment">
           <p>Stripe is confirming your payment with us. This usually takes a few seconds; please keep this page open.</p>
           {view.kind === 'slow' && (
             <p className="mt-4 text-yellow-400">

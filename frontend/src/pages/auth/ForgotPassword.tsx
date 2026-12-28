@@ -72,7 +72,7 @@ const ForgotPassword: React.FC = () => {
               We've sent a password reset link to your email address. Please check your inbox and follow the instructions.
             </p>
           </div>
-          <p className="text-sm text-gray-500">
+          <p className="text-sm text-gray-400">
             If you don't see the email, check your spam folder or try again in a few minutes.
           </p>
           <Button 
@@ -83,7 +83,7 @@ const ForgotPassword: React.FC = () => {
             Try again with a different email
           </Button>
           <div className="mt-4">
-            <Link to="/login" className="text-filmflex-primary hover:underline">
+            <Link to="/login" className="text-filmflex-primary-text hover:underline">
               Back to Sign in
             </Link>
           </div>
@@ -131,7 +131,7 @@ const ForgotPassword: React.FC = () => {
           <div className="mt-6 text-center">
             <p className="text-gray-400">
               Remember your password?{" "}
-              <Link to="/login" className="text-filmflex-primary hover:underline">
+              <Link to="/login" className="text-filmflex-primary-text hover:underline">
                 Back to Sign in
               </Link>
             </p>

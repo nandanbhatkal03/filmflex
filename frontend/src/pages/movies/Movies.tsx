@@ -4,9 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import MovieCard from "@/components/movies/MovieCard";
-import { moviesAPI } from "@/utils/api";
-import { useLiveRefresh } from "@/hooks/use-live-refresh";
-import { usePagedList } from "@/hooks/use-paged-list";
+import { flattenPages, useGenres, useMoviePages } from "@/hooks/queries";
 import { Loader2 } from "lucide-react";
 // Available filters
 const filters = [
@@ -37,8 +35,6 @@ const Movies: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeGenre, setActiveGenre] = useState("All");
   const [activeFilter, setActiveFilter] = useState("active");
-  const [genres, setGenres] = useState<string[]>(["All"]);
-  const { tick, isLiveUpdate } = useLiveRefresh(["movie"]);
 
   // Search runs on the server (so it covers every page), 300 ms after typing stops.
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -53,26 +49,15 @@ const Movies: React.FC = () => {
   if (activeGenre !== "All") params.genre = activeGenre;
   if (debouncedSearch) params.search = debouncedSearch;
 
-  const { items: movies, total, hasMore, loading, loadingMore, error: loadError, loadMore } = usePagedList<Movie>(
-    (page) => moviesAPI.getPage<Movie>(page, params),
-    JSON.stringify(params),
-    { tick, isLiveUpdate },
-  );
-  const error = loadError ? "Failed to load movies. Please try again later." : "";
+  const moviesQuery = useMoviePages<Movie>(params);
+  const { items: movies, total } = flattenPages(moviesQuery.data);
+  const hasMore = Boolean(moviesQuery.hasNextPage);
+  const loading = moviesQuery.isPending;
+  const loadingMore = moviesQuery.isFetchingNextPage;
+  const loadMore = () => moviesQuery.fetchNextPage();
+  const error = moviesQuery.isError ? "Failed to load movies. Please try again later." : "";
+  const genres = useGenres().data ?? ["All"];
   
-  // Fetch genres
-  useEffect(() => {
-    const fetchGenres = async () => {
-      try {
-        const genresData = await moviesAPI.getGenres();
-        setGenres(genresData);
-      } catch (err) {
-        console.error("Error fetching genres:", err);
-      }
-    };
-    
-    fetchGenres();
-  }, [tick]);
   
   const filteredMovies = movies;
 
@@ -83,7 +68,7 @@ const Movies: React.FC = () => {
       
       <div className="flex flex-col md:flex-row justify-between gap-4 mb-8">
         <div className="relative w-full md:w-96">
-          <Search className="absolute left-3 top-2.5 h-5 w-5 text-gray-500" />
+          <Search className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
           <Input 
             placeholder="Search movies..."
             className="pl-10"
@@ -128,7 +113,7 @@ const Movies: React.FC = () => {
       
       {loading ? (
         <div className="flex justify-center items-center py-20">
-          <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary" />
+          <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary-text" />
           <span className="ml-2 text-white">Loading movies...</span>
         </div>
       ) : error ? (

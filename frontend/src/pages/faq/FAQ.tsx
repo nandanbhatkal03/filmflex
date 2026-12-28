@@ -105,7 +105,7 @@ const FAQ: React.FC = () => {
             <Accordion type="single" collapsible className="bg-filmflex-dark/60 rounded-lg border border-white/10 px-6">
               {faqData[category as keyof typeof faqData].map((faq, index) => (
                 <AccordionItem key={index} value={`item-${index}`} className="border-b border-white/10 last:border-none">
-                  <AccordionTrigger className="text-white hover:text-filmflex-primary">{faq.question}</AccordionTrigger>
+                  <AccordionTrigger className="text-white hover:text-filmflex-primary-text">{faq.question}</AccordionTrigger>
                   <AccordionContent className="text-gray-300">
                     {faq.answer}
                   </AccordionContent>

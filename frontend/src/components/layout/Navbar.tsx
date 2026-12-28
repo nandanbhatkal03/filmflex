@@ -38,7 +38,7 @@ const Navbar: React.FC = () => {
       <div className="container mx-auto flex items-center justify-between h-16 px-4">
         <div className="flex items-center">
           <Link to="/" className="flex items-center">
-            <h1 className="text-filmflex-primary text-2xl font-bold">
+            <h1 className="text-filmflex-primary-text text-2xl font-bold">
               Film<span className="text-white">Flex</span>
             </h1>
           </Link>
@@ -168,7 +168,7 @@ const Navbar: React.FC = () => {
           {isAuthenticated ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="rounded-full">
+                <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account menu">
                   <Avatar className="h-8 w-8">
                     <AvatarFallback className="bg-filmflex-primary text-white">
                       {user?.name?.charAt(0).toUpperCase() || "U"}
@@ -214,6 +214,8 @@ const Navbar: React.FC = () => {
             variant="ghost" 
             size="icon" 
             className="md:hidden ml-2"
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}

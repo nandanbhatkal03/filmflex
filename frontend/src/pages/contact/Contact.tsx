@@ -31,7 +31,7 @@ const Contact: React.FC = () => {
             <h2 className="text-xl font-semibold text-white mb-4">Contact Information</h2>
             <div className="space-y-4">
               <div className="flex items-start">
-                <MapPin className="w-5 h-5 text-filmflex-primary mr-3 mt-1" />
+                <MapPin className="w-5 h-5 text-filmflex-primary-text mr-3 mt-1" />
                 <div>
                   <p className="text-white">FilmFlex Headquarters</p>
                   <p className="text-gray-400">123 Movie Lane</p>
@@ -40,17 +40,17 @@ const Contact: React.FC = () => {
               </div>
               
               <div className="flex items-center">
-                <Phone className="w-5 h-5 text-filmflex-primary mr-3" />
+                <Phone className="w-5 h-5 text-filmflex-primary-text mr-3" />
                 <p className="text-white">+1 (555) 123-4567</p>
               </div>
               
               <div className="flex items-center">
-                <Mail className="w-5 h-5 text-filmflex-primary mr-3" />
+                <Mail className="w-5 h-5 text-filmflex-primary-text mr-3" />
                 <p className="text-white">support@filmflex.com</p>
               </div>
               
               <div className="flex items-start">
-                <Clock className="w-5 h-5 text-filmflex-primary mr-3 mt-1" />
+                <Clock className="w-5 h-5 text-filmflex-primary-text mr-3 mt-1" />
                 <div>
                   <p className="text-white">Support Hours</p>
                   <p className="text-gray-400">Monday-Friday: 9AM - 8PM</p>
@@ -103,7 +103,7 @@ const Contact: React.FC = () => {
               <div className="space-y-2">
                 <Label htmlFor="subject" className="text-white">Subject</Label>
                 <Select>
-                  <SelectTrigger>
+                  <SelectTrigger id="subject" aria-label="Subject">
                     <SelectValue placeholder="Select a subject" />
                   </SelectTrigger>
                   <SelectContent>

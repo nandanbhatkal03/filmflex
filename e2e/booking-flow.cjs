@@ -132,20 +132,24 @@ async function clickText(page, selector, text, { timeout = 15000 } = {}) {
     await watcher.waitForSelector('button[aria-label$=", available"]');
 
     // ---- 4. Select two seats and continue
-    const seatIds = await page.$$eval('button[aria-label$=", available"]', (bs) => bs.slice(-12, -10).map((b) => b.getAttribute('aria-label').split(',')[0].replace('Seat ', '')));
-    for (const id of seatIds) await page.click(`button[aria-label^="Seat ${id},"]`);
+    const seatIds = await page.$$eval('button[aria-label$=", available"]', (bs) => bs.slice(-12, -10).map((b) => b.getAttribute('aria-label').replace(/^Row (\w+) seat (\d+),.*$/, '$1$2')));
+    for (const id of seatIds) await page.click(`button[aria-label^="Row ${id[0]} seat ${id.slice(1)},"]`);
     await shot('03-seats-selected');
     await clickText(page, 'button', 'Continue to Payment');
     await page.waitForFunction(() => location.pathname.endsWith('/checkout'), { timeout: 15000 });
     // The other tab sees the seats become held, without reloading.
     await watcher.waitForFunction(
-      (ids) => ids.every((id) => (document.querySelector(`button[aria-label^="Seat ${id},"]`) || {}).getAttribute?.('aria-label')?.endsWith('locked')),
+      (ids) => ids.every((id) => (document.querySelector(`button[aria-label^="Row ${id[0]} seat ${id.slice(1)},"]`) || {}).getAttribute?.('aria-label')?.endsWith('locked')),
       { timeout: 8000 },
       seatIds
     ).then(() => ok('second tab sees the seats held live (Socket.IO)', true, seatIds.join(', ')), () => ok('second tab sees the seats held live (Socket.IO)', false));
 
     // ---- 5. Checkout: details, then Stripe
     await page.waitForSelector('#name');
+    // The details are prefilled from the signed-in profile; wait for that before typing, or the
+    // prefill can land mid-typing and the two values run together.
+    await page.waitForFunction((em) => document.getElementById('email')?.value === em, { timeout: 15000 }, email)
+      .then(() => ok('checkout prefills the customer details from the profile', true), () => ok('checkout prefills the customer details from the profile', false));
     for (const [sel, val] of [['#name', 'E2E Tester'], ['#email', email], ['#phone', '9876543210']]) {
       const cur = await page.$eval(sel, (e) => e.value);
       if (!cur) await page.type(sel, val);
@@ -222,7 +226,7 @@ async function clickText(page, selector, text, { timeout = 15000 } = {}) {
 
     // The watcher tab now shows those seats as booked, still without a reload.
     await watcher.waitForFunction(
-      (ids) => ids.every((id) => document.querySelector(`button[aria-label^="Seat ${id},"]`)?.getAttribute('aria-label').endsWith('reserved')),
+      (ids) => ids.every((id) => document.querySelector(`button[aria-label^="Row ${id[0]} seat ${id.slice(1)},"]`)?.getAttribute('aria-label').endsWith('reserved')),
       { timeout: 8000 },
       seatIds
     ).then(() => ok('second tab sees the seats booked live', true), () => ok('second tab sees the seats booked live', false));
@@ -248,7 +252,7 @@ async function clickText(page, selector, text, { timeout = 15000 } = {}) {
     }
     ok('Stripe refund processed in full', refund && refund.status === 'processed' && refund.amount === expected * 100 /* paise */, JSON.stringify(refund && { status: refund.status, amount: refund.amount }));
     await watcher.waitForFunction(
-      (ids) => ids.every((id) => document.querySelector(`button[aria-label^="Seat ${id},"]`)?.getAttribute('aria-label').endsWith('available')),
+      (ids) => ids.every((id) => document.querySelector(`button[aria-label^="Row ${id[0]} seat ${id.slice(1)},"]`)?.getAttribute('aria-label').endsWith('available')),
       { timeout: 8000 },
       seatIds
     ).then(() => ok('seats free again in the second tab, live', true), () => ok('seats free again in the second tab, live', false));

@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import SeatGrid from "@/components/booking/SeatGrid";
 import { showtimesAPI, apiErrorMessage } from "@/utils/api";
+import { useShowtime } from "@/hooks/queries";
+import { statusOf } from "@/lib/query-client";
 import { calculateFees, CONVENIENCE_FEE_PERCENT } from "@/utils/pricing";
 import {
   Calendar,
@@ -38,34 +40,21 @@ const SeatSelection: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
-  const [showtime, setShowtime] = useState<ShowtimeData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [locking, setLocking] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [unavailableSeats, setUnavailableSeats] = useState<string[]>([]);
 
   const showtimeId = new URLSearchParams(location.search).get('showtimeId');
-
-  useEffect(() => {
-    const fetchShowtime = async () => {
-      if (!showtimeId) {
-        setError('No showtime selected. Please go back and select a showtime.');
-        setLoading(false);
-        return;
-      }
-      try {
-        setLoading(true);
-        setError(null);
-        setShowtime(await showtimesAPI.getById(showtimeId));
-      } catch (err: any) {
-        setError(err?.response?.status === 404 ? 'This showtime no longer exists.' : 'Failed to load showtime details. Please try again.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchShowtime();
-  }, [showtimeId]);
+  const showtimeQuery = useShowtime<ShowtimeData>(showtimeId);
+  const showtime = showtimeQuery.data ?? null;
+  const loading = Boolean(showtimeId) && showtimeQuery.isPending;
+  const error = !showtimeId
+    ? 'No showtime selected. Please go back and select a showtime.'
+    : showtimeQuery.isError
+      ? statusOf(showtimeQuery.error) === 404
+        ? 'This showtime no longer exists.'
+        : 'Failed to load showtime details. Please try again.'
+      : null;
 
   const lockSelectedSeats = async () => {
     if (!showtimeId || !showtime || selectedSeats.length === 0) return;
@@ -106,7 +95,7 @@ const SeatSelection: React.FC = () => {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh]">
-        <Loader2 className="h-12 w-12 animate-spin text-filmflex-primary mb-4" />
+        <Loader2 className="h-12 w-12 animate-spin text-filmflex-primary-text mb-4" />
         <p className="text-gray-400">Loading showtime details...</p>
       </div>
     );
@@ -135,15 +124,15 @@ const SeatSelection: React.FC = () => {
           <p className="text-gray-400 mb-4">{showtime.theaterId.name} · Screen {showtime.screen}</p>
           <div className="flex flex-wrap gap-4 text-sm">
             <div className="flex items-center">
-              <Calendar className="h-4 w-4 mr-2 text-filmflex-primary" />
+              <Calendar className="h-4 w-4 mr-2 text-filmflex-primary-text" />
               <span>{new Date(`${showtime.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
             </div>
             <div className="flex items-center">
-              <Clock className="h-4 w-4 mr-2 text-filmflex-primary" />
+              <Clock className="h-4 w-4 mr-2 text-filmflex-primary-text" />
               <span>{showtime.time}</span>
             </div>
             <div className="flex items-center">
-              <Users className="h-4 w-4 mr-2 text-filmflex-primary" />
+              <Users className="h-4 w-4 mr-2 text-filmflex-primary-text" />
               <span>{selectedSeats.length} Tickets</span>
             </div>
           </div>
@@ -170,7 +159,7 @@ const SeatSelection: React.FC = () => {
               <div className="flex justify-between items-center">
                 <div>
                   <p className="text-gray-300">Tickets × {selectedSeats.length}</p>
-                  <p className="text-xs text-gray-500">Seats: {selectedSeats.join(", ")}</p>
+                  <p className="text-xs text-gray-400">Seats: {selectedSeats.join(", ")}</p>
                 </div>
                 <p className="text-white flex items-center">
                   <IndianRupee className="h-4 w-4 mr-1" />
@@ -192,7 +181,7 @@ const SeatSelection: React.FC = () => {
                     {total.toLocaleString('en-IN')}
                   </p>
                 </div>
-                <p className="text-xs text-gray-500 mt-1">Promo codes are applied at checkout. Seats are held for 5 minutes once you continue.</p>
+                <p className="text-xs text-gray-400 mt-1">Promo codes are applied at checkout. Seats are held for 5 minutes once you continue.</p>
               </div>
             </div>
             <Button

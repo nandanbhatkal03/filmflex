@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/popover";
 import { Calendar as CalendarComponent } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
-import { adminShowtimesAPI } from "@/utils/api";
+import { useShowtimeFormOptions } from "@/hooks/queries";
 
 // Types for movies and theaters
 interface Movie {
@@ -73,34 +73,15 @@ const ShowtimeForm: React.FC<ShowtimeFormProps> = ({
   isSubmitting = false,
 }) => {
   const [selectedTheaterId, setSelectedTheaterId] = useState<string>(defaultValues?.theaterId || "");
-  const [movies, setMovies] = useState<Movie[]>([]);
-  const [theaters, setTheaters] = useState<Theater[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string>("");
-  
-  // Fetch movies and theaters from the backend
+  // Movies and theaters for the selects, shared by every open form (cached).
+  const optionsQuery = useShowtimeFormOptions<Movie, Theater>();
+  const movies = optionsQuery.data?.movies ?? [];
+  const theaters = optionsQuery.data?.theaters ?? [];
+  const isLoading = optionsQuery.isPending;
+  const error = optionsQuery.isError ? "Failed to load movies and theaters. Please try again." : "";
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setIsLoading(true);
-        const [moviesData, theatersData] = await Promise.all([
-          adminShowtimesAPI.getMoviesForSelection(),
-          adminShowtimesAPI.getTheatersForSelection()
-        ]);
-        setMovies(moviesData);
-        setTheaters(theatersData);
-        setError("");
-      } catch (err) {
-        console.error("Error fetching data:", err);
-        setError("Failed to load movies and theaters. Please try again.");
-        toast.error("Failed to load data");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchData();
-  }, []);
+    if (optionsQuery.isError) toast.error("Failed to load data");
+  }, [optionsQuery.isError]);
   
   const form = useForm<ShowtimeFormData>({
     resolver: zodResolver(showtimeSchema),

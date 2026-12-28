@@ -42,8 +42,8 @@ const MovieCard: React.FC<MovieCardProps> = ({
               <span>{duration}</span>
               {price && (
                 <div className="ml-auto flex items-center">
-                  <IndianRupee className="h-3 w-3 mr-1 text-filmflex-primary" />
-                  <span className="text-filmflex-primary font-semibold">{price.replace('₹', '')}</span>
+                  <IndianRupee className="h-3 w-3 mr-1 text-filmflex-primary-text" />
+                  <span className="text-filmflex-primary-text font-semibold">{price.replace('₹', '')}</span>
                 </div>
               )}
             </div>

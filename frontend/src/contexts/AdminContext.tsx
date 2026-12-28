@@ -1,5 +1,13 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { authAPI } from '@/utils/api';
+import { queryClient } from '@/lib/query-client';
+import { qk } from '@/hooks/query-keys';
+
+/** Admin-only cached data (dashboard, settings, the all-showtimes list) goes with the admin session. */
+const forgetAdminData = () => {
+  queryClient.removeQueries({ queryKey: qk.admin.all });
+  queryClient.removeQueries({ queryKey: ['showtimes', 'admin'] });
+};
 
 interface AdminUser {
   id: string;
@@ -60,7 +68,10 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (e.key === 'adminUser' || e.key === null) setAdminUser(readSession());
     };
     const onEnded = (e: Event) => {
-      if ((e as CustomEvent).detail?.admin) setAdminUser(null);
+      if ((e as CustomEvent).detail?.admin) {
+        setAdminUser(null);
+        forgetAdminData();
+      }
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener('ff:session-ended', onEnded);
@@ -72,11 +83,13 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const adminLogin = async (email: string, password: string) => {
     const data = await authAPI.adminLogin({ email, password });
+    forgetAdminData();
     setAdminUser(toAdmin(data));
   };
 
   const adminLogout = () => {
     setAdminUser(null);
+    forgetAdminData();
     void authAPI.adminLogout();
   };
 

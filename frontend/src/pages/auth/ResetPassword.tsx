@@ -1,5 +1,6 @@
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,10 +35,18 @@ const ResetPassword: React.FC = () => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
-  const [token, setToken] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isValidating, setIsValidating] = useState<boolean>(true);
-  const [isTokenValid, setIsTokenValid] = useState<boolean>(false);
+  const token = new URLSearchParams(location.search).get("token") || "";
+  // Is the emailed link still valid? (single use, time limited)
+  const tokenQuery = useQuery({
+    queryKey: ["reset-token", token],
+    queryFn: () => passwordResetAPI.validateToken(token),
+    enabled: Boolean(token),
+    retry: false,
+    staleTime: Infinity,
+  });
+  const isValidating = Boolean(token) && tokenQuery.isPending;
+  const isTokenValid = Boolean(tokenQuery.data?.valid);
   const [resetSuccess, setResetSuccess] = useState<boolean>(false);
   
   const form = useForm<ResetValues>({
@@ -48,32 +57,6 @@ const ResetPassword: React.FC = () => {
     },
   });
 
-  // Extract token from URL on component mount
-  useEffect(() => {
-    const searchParams = new URLSearchParams(location.search);
-    const tokenFromUrl = searchParams.get("token");
-    
-    if (!tokenFromUrl) {
-      setIsValidating(false);
-      return;
-    }
-    
-    setToken(tokenFromUrl);
-    validateToken(tokenFromUrl);
-  }, [location]);
-
-  // Validate the token
-  const validateToken = async (tokenToValidate: string) => {
-    try {
-      const response = await passwordResetAPI.validateToken(tokenToValidate);
-      setIsTokenValid(response.valid);
-    } catch (error) {
-      console.error('Token validation error:', error);
-      setIsTokenValid(false);
-    } finally {
-      setIsValidating(false);
-    }
-  };
 
   const onSubmit = async (values: ResetValues) => {
     if (!token) {
@@ -116,8 +99,8 @@ const ResetPassword: React.FC = () => {
     if (isValidating) {
       return (
         <div className="flex flex-col items-center justify-center py-8">
-          <Loader2 className="h-8 w-8 animate-spin text-filmflex-primary mb-4" />
-          <p className="text-gray-500">Validating your reset link...</p>
+          <Loader2 className="h-8 w-8 animate-spin text-filmflex-primary-text mb-4" />
+          <p className="text-gray-400">Validating your reset link...</p>
         </div>
       );
     }
@@ -142,7 +125,7 @@ const ResetPassword: React.FC = () => {
           
           <div className="mt-6 text-center">
             <p className="text-gray-400">
-              <Link to="/login" className="text-filmflex-primary hover:underline">
+              <Link to="/login" className="text-filmflex-primary-text hover:underline">
                 Back to Sign in
               </Link>
             </p>
@@ -236,7 +219,7 @@ const ResetPassword: React.FC = () => {
 
         <div className="mt-6 text-center">
           <p className="text-gray-400">
-            <Link to="/login" className="text-filmflex-primary hover:underline">
+            <Link to="/login" className="text-filmflex-primary-text hover:underline">
               Back to Sign in
             </Link>
           </p>

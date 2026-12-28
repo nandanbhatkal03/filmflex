@@ -1,6 +1,6 @@
 
 import React from "react";
-import { Bell, User } from "lucide-react";
+import { User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -10,41 +10,26 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
-import { useNavigate } from "react-router-dom";
-import { useToast } from "@/hooks/use-toast";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAdmin } from "@/contexts/AdminContext";
+import { adminMenuItems, useAdminLogout } from "./admin-nav";
 
 const AdminHeader: React.FC = () => {
   const navigate = useNavigate();
-  const { toast } = useToast();
-  const { adminUser, adminLogout } = useAdmin();
-  
-  const handleLogout = () => {
-    adminLogout();
-    
-    toast({
-      title: "Logged out",
-      description: "You have been successfully logged out"
-    });
-    
-    // Redirect to login page
-    navigate("/login");
-  };
+  const location = useLocation();
+  const handleLogout = useAdminLogout();
+  const { adminUser } = useAdmin();
   
   return (
     <header className="bg-filmflex-dark border-b border-white/10 sticky top-0 z-10">
-      <div className="flex items-center justify-between h-16 px-6">
+      <div className="flex items-center justify-between h-16 px-4 md:px-6">
         <div className="md:hidden">
-          <h1 className="text-filmflex-primary text-xl font-bold">
+          <h1 className="text-filmflex-primary-text text-xl font-bold">
             Film<span className="text-white">Flex</span>
           </h1>
         </div>
         
         <div className="flex items-center ml-auto">
-          <Button variant="ghost" size="icon" className="mr-2">
-            <Bell className="h-5 w-5" />
-          </Button>
-          
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="relative flex items-center gap-2">
@@ -65,6 +50,21 @@ const AdminHeader: React.FC = () => {
           </DropdownMenu>
         </div>
       </div>
+      {/* The sidebar is hidden below md, so phones get the same links as a scrollable strip. */}
+      <nav aria-label="Admin" className="md:hidden flex gap-1 overflow-x-auto px-4 pb-2">
+        {adminMenuItems.map((item) => (
+          <Link
+            key={item.path}
+            to={item.path}
+            aria-current={location.pathname === item.path ? "page" : undefined}
+            className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm ${
+              location.pathname === item.path ? "bg-filmflex-primary text-white" : "text-gray-300 hover:bg-white/5"
+            }`}
+          >
+            {item.name}
+          </Link>
+        ))}
+      </nav>
     </header>
   );
 };

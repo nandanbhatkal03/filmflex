@@ -2,58 +2,66 @@
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { lazy, Suspense } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/lib/query-client";
+import LiveQuerySync from "@/components/LiveQuerySync";
+import PageLoader from "@/components/PageLoader";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import NotFound from "./pages/NotFound";
 import MainLayout from "./components/layout/MainLayout";
-import AdminLayout from "./components/layout/AdminLayout";
+// The admin shell is its own chunk too: customers never download it.
+const AdminLayout = lazy(() => import("./components/layout/AdminLayout"));
 import { AuthProvider } from "./contexts/AuthContext";
 import { AdminProvider } from "./contexts/AdminContext";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 
+// Pages load on demand: each route is its own chunk, and the admin pages never
+// download for customers.
 // User Pages
-import Index from "./pages/Index";
-import Login from "./pages/auth/Login";
-import Register from "./pages/auth/Register";
-import ForgotPassword from "./pages/auth/ForgotPassword";
-import ResetPassword from "./pages/auth/ResetPassword";
-import MovieDetails from "./pages/movies/MovieDetails";
-import SeatSelection from "./pages/movies/SeatSelection";
-import Checkout from "./pages/movies/Checkout";
-import Confirmation from "./pages/movies/Confirmation";
-import BookingReturn from "./pages/movies/BookingReturn";
-import Profile from "./pages/profile/Profile";
-import Logout from "./pages/auth/Logout";
+const Index = lazy(() => import("./pages/Index"));
+const Login = lazy(() => import("./pages/auth/Login"));
+const Register = lazy(() => import("./pages/auth/Register"));
+const ForgotPassword = lazy(() => import("./pages/auth/ForgotPassword"));
+const ResetPassword = lazy(() => import("./pages/auth/ResetPassword"));
+const MovieDetails = lazy(() => import("./pages/movies/MovieDetails"));
+const SeatSelection = lazy(() => import("./pages/movies/SeatSelection"));
+const Checkout = lazy(() => import("./pages/movies/Checkout"));
+const Confirmation = lazy(() => import("./pages/movies/Confirmation"));
+const BookingReturn = lazy(() => import("./pages/movies/BookingReturn"));
+const Profile = lazy(() => import("./pages/profile/Profile"));
+const Logout = lazy(() => import("./pages/auth/Logout"));
 
 // New Pages
-import Movies from "./pages/movies/Movies";
-import Theaters from "./pages/theaters/Theaters";
-import TheaterDetails from "./pages/theaters/TheaterDetails";
-import Help from "./pages/help/Help";
-import FAQ from "./pages/faq/FAQ";
-import Contact from "./pages/contact/Contact";
-import Terms from "./pages/terms/Terms";
-import Offers from "./pages/offers/Offers";
-import Showtimes from "./pages/showtimes/Showtimes";
+const Movies = lazy(() => import("./pages/movies/Movies"));
+const Theaters = lazy(() => import("./pages/theaters/Theaters"));
+const TheaterDetails = lazy(() => import("./pages/theaters/TheaterDetails"));
+const Help = lazy(() => import("./pages/help/Help"));
+const FAQ = lazy(() => import("./pages/faq/FAQ"));
+const Contact = lazy(() => import("./pages/contact/Contact"));
+const Terms = lazy(() => import("./pages/terms/Terms"));
+const Offers = lazy(() => import("./pages/offers/Offers"));
+const Showtimes = lazy(() => import("./pages/showtimes/Showtimes"));
 
 // Admin Pages
-import Dashboard from "./pages/admin/Dashboard";
-import ManageMovies from "./pages/admin/ManageMovies";
-import ManageTheaters from "./pages/admin/ManageTheaters";
-import ManageShowtimes from "./pages/admin/ManageShowtimes";
-import Analytics from "./pages/admin/Analytics";
-import Settings from "./pages/admin/Settings";
+const Dashboard = lazy(() => import("./pages/admin/Dashboard"));
+const ManageMovies = lazy(() => import("./pages/admin/ManageMovies"));
+const ManageTheaters = lazy(() => import("./pages/admin/ManageTheaters"));
+const ManageShowtimes = lazy(() => import("./pages/admin/ManageShowtimes"));
+const Analytics = lazy(() => import("./pages/admin/Analytics"));
+const Settings = lazy(() => import("./pages/admin/Settings"));
 
-const queryClient = new QueryClient();
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <AuthProvider>
         <AdminProvider>
+          <LiveQuerySync />
           <Toaster />
           <Sonner />
           <BrowserRouter>
+            <Suspense fallback={<PageLoader fullScreen />}>
             <Routes>
               {/* Auth Routes - Not Protected */}
               <Route path="/login" element={<Login />} />
@@ -94,6 +102,7 @@ const App = () => (
 
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </Suspense>
           </BrowserRouter>
         </AdminProvider>
       </AuthProvider>

@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import MovieCard from "@/components/movies/MovieCard";
 import { Search, IndianRupee, Loader2 } from "lucide-react";
-import { homeAPI } from "@/utils/api";
-import { useLiveRefresh } from "@/hooks/use-live-refresh";
+import { useHome } from "@/hooks/queries";
 
 // Import MovieCardProps type from the MovieCard component
 interface MovieCardProps {
@@ -39,84 +38,49 @@ interface Promo {
   discount: number;
 }
 
-const Index: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [featuredMovies, setFeaturedMovies] = useState<Movie[]>([]);
-  const [nowPlayingMovies, setNowPlayingMovies] = useState<Movie[]>([]);
-  const [genres, setGenres] = useState<string[]>(["All"]);
-  const [promos, setPromos] = useState<Promo[]>([]);
-  const [activeGenre, setActiveGenre] = useState("All");
-  const [filteredMovies, setFilteredMovies] = useState<Movie[]>([]);
-  const { tick, isLiveUpdate } = useLiveRefresh(["movie", "promo"]);
+interface HomeData {
+  featuredMovies: Movie[];
+  nowPlayingMovies: Movie[];
+  genres: string[];
+  promos: Promo[];
+}
 
-  // Fetch data from backend
-  useEffect(() => {
-    const quiet = isLiveUpdate(); // a live update refreshes in place, without the spinner
-    const fetchHomeData = async () => {
-      try {
-        if (!quiet) setLoading(true);
-        const data = await homeAPI.getHomeData();
-        
-        // Process movie data to ensure compatibility with MovieCard component
-        const processedFeaturedMovies = data.featuredMovies.map((movie: any) => ({
-          id: movie._id, // Ensure id is available for the key prop
-          title: movie.title,
-          posterUrl: movie.posterUrl,
-          releaseDate: movie.releaseDate,
-          duration: movie.duration,
-          genre: Array.isArray(movie.genre) ? movie.genre[0] : movie.genre, // MovieCard expects a string
-          price: movie.price
-        }));
-        
-        const processedNowPlayingMovies = data.nowPlayingMovies.map((movie: any) => ({
-          id: movie._id,
-          title: movie.title,
-          posterUrl: movie.posterUrl,
-          releaseDate: movie.releaseDate,
-          duration: movie.duration,
-          genre: movie.genre, // keep every genre so the filter matches any of them
-          price: movie.price
-        }));
-        
-        setFeaturedMovies(processedFeaturedMovies);
-        setNowPlayingMovies(processedNowPlayingMovies);
-        setFilteredMovies(processedNowPlayingMovies);
-        setGenres(data.genres);
-        setPromos(data.promos);
-        setError(null);
-      } catch (err) {
-        console.error('Error fetching home data:', err);
-        if (!quiet) setError('Failed to load home page data. Please try again later.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    fetchHomeData();
-  }, [tick]);
-  
-  // Filter movies when activeGenre changes
-  useEffect(() => {
-    if (activeGenre === "All") {
-      setFilteredMovies(nowPlayingMovies);
-    } else {
-      const filtered = nowPlayingMovies.filter(movie => {
-        if (Array.isArray(movie.genre)) {
-          return movie.genre.includes(activeGenre);
-        }
-        return movie.genre === activeGenre;
-      });
-      setFilteredMovies(filtered);
-    }
-  }, [activeGenre, nowPlayingMovies]);
-  
+const toCard = (movie: Movie, firstGenreOnly: boolean): Movie => ({
+  id: movie._id, // Ensure id is available for the key prop
+  _id: movie._id,
+  title: movie.title,
+  posterUrl: movie.posterUrl,
+  releaseDate: movie.releaseDate,
+  duration: movie.duration,
+  // MovieCard expects one genre; the now-playing filter needs all of them
+  genre: firstGenreOnly && Array.isArray(movie.genre) ? movie.genre[0] : movie.genre,
+  price: movie.price,
+});
+
+const Index: React.FC = () => {
+  const [activeGenre, setActiveGenre] = useState("All");
+  // Live updates (new movies, promos, shows) refresh this query in place; see LiveQuerySync.
+  const { data, isPending: loading, isError } = useHome<HomeData>();
+  const error = isError ? 'Failed to load home page data. Please try again later.' : null;
+
+  const featuredMovies = useMemo(() => (data?.featuredMovies ?? []).map((m) => toCard(m, true)), [data]);
+  const nowPlayingMovies = useMemo(() => (data?.nowPlayingMovies ?? []).map((m) => toCard(m, false)), [data]);
+  const genres = data?.genres ?? ["All"];
+  const promos = data?.promos ?? [];
+  const filteredMovies = useMemo(
+    () =>
+      activeGenre === "All"
+        ? nowPlayingMovies
+        : nowPlayingMovies.filter((movie) => (Array.isArray(movie.genre) ? movie.genre.includes(activeGenre) : movie.genre === activeGenre)),
+    [activeGenre, nowPlayingMovies],
+  );
+
   // Show loading state
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="flex flex-col items-center space-y-4">
-          <Loader2 className="h-12 w-12 animate-spin text-filmflex-primary" />
+          <Loader2 className="h-12 w-12 animate-spin text-filmflex-primary-text" />
           <p className="text-gray-400">Loading amazing movies for you...</p>
         </div>
       </div>
@@ -157,10 +121,10 @@ const Index: React.FC = () => {
               Experience the magic of cinema with the latest releases, all in one place.
             </p>
             <div className="flex flex-wrap gap-4">
-              <Button size="lg" className="bg-filmflex-primary hover:bg-filmflex-primary/90">
+              <Button asChild size="lg" className="bg-filmflex-primary hover:bg-filmflex-primary/90">
                 <Link to="/movies">Browse Movies</Link>
               </Button>
-              <Button size="lg" variant="outline" className="border-white text-white hover:bg-white/10">
+              <Button asChild size="lg" variant="outline" className="border-white text-white hover:bg-white/10">
                 <Link to="/showtimes">View Showtimes</Link>
               </Button>
             </div>
@@ -184,8 +148,8 @@ const Index: React.FC = () => {
       <section className="container mx-auto">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-2xl font-bold text-white">Featured Movies</h2>
-          <Button variant="ghost">
-            <Link to="/movies" className="text-filmflex-primary">View All</Link>
+          <Button asChild variant="ghost">
+            <Link to="/movies" className="text-filmflex-primary-text">View All</Link>
           </Button>
         </div>
         

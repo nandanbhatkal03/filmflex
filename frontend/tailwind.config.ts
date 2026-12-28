@@ -66,6 +66,8 @@ export default {
 				},
 				filmflex: {
 					primary: '#DC2626',
+					// Red for text on the dark surfaces: #DC2626 itself is only ~3:1 there (WCAG AA needs 4.5:1).
+					'primary-text': '#F87171',
 					secondary: '#0F172A',
 					accent: '#4F46E5',
 					light: '#F9FAFB',

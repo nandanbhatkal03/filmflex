@@ -1,5 +1,12 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { authAPI } from '@/utils/api';
+import { queryClient } from '@/lib/query-client';
+
+/**
+ * Cached answers can belong to the previous customer (profile, bookings, seats
+ * "locked by you"), so a change of customer starts from an empty cache.
+ */
+const forgetCustomerData = () => queryClient.clear();
 
 interface User {
   id: string;
@@ -60,7 +67,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (e.key === 'user' || e.key === null) setUser(readSession());
     };
     const onEnded = (e: Event) => {
-      if (!(e as CustomEvent).detail?.admin) setUser(null);
+      if (!(e as CustomEvent).detail?.admin) {
+        setUser(null);
+        forgetCustomerData();
+      }
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener('ff:session-ended', onEnded);
@@ -72,11 +82,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password: string) => {
     const data = await authAPI.login({ email, password });
+    forgetCustomerData();
     setUser(toUser(data));
   };
 
   const logout = () => {
     setUser(null);
+    forgetCustomerData();
     void authAPI.logout();
   };
 

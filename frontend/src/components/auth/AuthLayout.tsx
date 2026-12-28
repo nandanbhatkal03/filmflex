@@ -12,7 +12,7 @@ const AuthLayout: React.FC<AuthLayoutProps> = ({ children, title, subtitle }) =>
     <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-filmflex-secondary">
       <div className="w-full max-w-md">
         <div className="flex justify-center mb-6">
-          <h1 className="text-filmflex-primary text-3xl font-bold">
+          <h1 className="text-filmflex-primary-text text-3xl font-bold">
             Film<span className="text-white">Flex</span>
           </h1>
         </div>

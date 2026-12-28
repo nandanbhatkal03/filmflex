@@ -1,11 +1,10 @@
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Calendar, Clock, Film, Star, Ticket, IndianRupee, Loader2 } from "lucide-react";
 import ShowtimeSelector, { SelectableShowtime } from "@/components/booking/ShowtimeSelector";
-import { moviesAPI, showtimesAPI } from "@/utils/api";
-import { useLiveRefresh } from "@/hooks/use-live-refresh";
+import { useMovie, useShowtimes } from "@/hooks/queries";
 
 // Define interfaces for our data types
 interface Movie {
@@ -30,49 +29,22 @@ const MovieDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   
-  const [movie, setMovie] = useState<Movie | null>(null);
-  const [showtimes, setShowtimes] = useState<SelectableShowtime[]>([]);
-  const [selectedShowtimeId, setSelectedShowtimeId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  // New shows, seat counts and started shows (which drop off the list) update live.
-  const { tick, isLiveUpdate } = useLiveRefresh(["movie", "showtime", "availability"]);
-  
-  // Fetch movie details
-  useEffect(() => {
-    const quiet = isLiveUpdate();
-    const fetchMovieDetails = async () => {
-      try {
-        if (!quiet) setLoading(true);
-        if (!id) return;
-        
-        const movieData = await moviesAPI.getById(id);
-        setMovie(movieData);
-        
-        // Fetch showtimes for this movie
-        const showtimesData = await showtimesAPI.getAll({ movieId: id });
-        setShowtimes(showtimesData);
-        // Drop the selection if that show is gone (started, cancelled or sold out).
-        setSelectedShowtimeId((sel) =>
-          sel && showtimesData.some((s: SelectableShowtime) => s._id === sel && s.availableSeats > 0) ? sel : null
-        );
-        
-        setError("");
-      } catch (err) {
-        console.error("Error fetching movie details:", err);
-        if (!quiet) setError("Failed to load movie details. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    fetchMovieDetails();
-  }, [id, tick]);
+  const [pickedShowtimeId, setSelectedShowtimeId] = useState<string | null>(null);
+  // New shows, seat counts and started shows (which drop off the list) update live (LiveQuerySync).
+  const movieQuery = useMovie<Movie>(id);
+  const showtimesQuery = useShowtimes<SelectableShowtime>({ movieId: id ?? "" }, Boolean(id));
+  const movie = movieQuery.data ?? null;
+  const showtimes = showtimesQuery.data ?? [];
+  const loading = movieQuery.isPending || showtimesQuery.isPending;
+  const error = movieQuery.isError || showtimesQuery.isError ? "Failed to load movie details. Please try again later." : "";
+  // A selection only counts while that show is still listed with seats left (not started, cancelled or sold out).
+  const selectedShowtimeId =
+    pickedShowtimeId && showtimes.some((s) => s._id === pickedShowtimeId && s.availableSeats > 0) ? pickedShowtimeId : null;
   
   if (loading) {
     return (
       <div className="flex justify-center items-center py-20">
-        <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary" />
+        <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary-text" />
         <span className="ml-2 text-white">Loading movie details...</span>
       </div>
     );
@@ -82,7 +54,7 @@ const MovieDetails: React.FC = () => {
     return (
       <div className="text-center py-20">
         <h1 className="text-2xl font-bold text-white mb-4">{error || "Movie Not Found"}</h1>
-        <Link to="/movies" className="text-filmflex-primary hover:underline">
+        <Link to="/movies" className="text-filmflex-primary-text hover:underline">
           Back to Movies
         </Link>
       </div>
@@ -118,8 +90,8 @@ const MovieDetails: React.FC = () => {
               <div className="flex justify-between items-start">
                 <h1 className="text-3xl md:text-4xl font-bold text-white mb-2">{movie.title}</h1>
                 <div className="flex items-center bg-filmflex-primary/20 px-3 py-1 rounded-full">
-                  <IndianRupee className="h-4 w-4 mr-1 text-filmflex-primary" />
-                  <span className="text-filmflex-primary font-semibold">{movie.price.replace('₹', '')}</span>
+                  <IndianRupee className="h-4 w-4 mr-1 text-filmflex-primary-text" />
+                  <span className="text-filmflex-primary-text font-semibold">{movie.price.replace('₹', '')}</span>
                 </div>
               </div>
               
