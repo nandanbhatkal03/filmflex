@@ -1,5 +1,13 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { authAPI } from '@/utils/api';
+import type { PublicUser } from '@/types/api.generated';
+import { queryClient } from '@/lib/query-client';
+
+/**
+ * Cached answers can belong to the previous customer (profile, bookings, seats
+ * "locked by you"), so a change of customer starts from an empty cache.
+ */
+const forgetCustomerData = () => queryClient.clear();
 
 interface User {
   id: string;
@@ -25,40 +33,64 @@ const AuthContext = createContext<AuthContextType>({
 
 export const useAuth = () => useContext(AuthContext);
 
-const toUser = (data: any): User => ({
+const toUser = (data: PublicUser): User => ({
   id: data._id,
   name: data.name,
   email: data.email,
   isAuthenticated: true,
 });
 
-/** A session exists only when the API issued a token for it. */
+/**
+ * The session itself is an HttpOnly cookie the page cannot read. The stored profile lets
+ * the header render at once; the provider then confirms it with GET /users/session.
+ */
 const readSession = (): User | null => {
-  const token = localStorage.getItem('token');
   const stored = authAPI.getCurrentUser();
-  return token && stored?._id ? toUser(stored) : null;
+  return stored?._id ? toUser(stored) : null;
 };
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(readSession);
 
-  // Keep tabs in sync (logging out in one tab logs out the others)
+  // Confirm the stored profile against the cookie (it may have expired or been revoked).
+  useEffect(() => {
+    if (!readSession()) return;
+    authAPI
+      .restoreSession(false)
+      .then((data) => setUser(data ? toUser(data) : null))
+      .catch(() => {}); // offline: keep the stored profile; the next request decides
+  }, []);
+
+  // Keep tabs in sync (logging out in one tab logs out the others), and drop the
+  // session when the API says it has ended.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === 'token' || e.key === 'user' || e.key === null) setUser(readSession());
+      if (e.key === 'user' || e.key === null) setUser(readSession());
+    };
+    const onEnded = (e: Event) => {
+      if (!(e as CustomEvent).detail?.admin) {
+        setUser(null);
+        forgetCustomerData();
+      }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('ff:session-ended', onEnded);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('ff:session-ended', onEnded);
+    };
   }, []);
 
   const login = async (email: string, password: string) => {
     const data = await authAPI.login({ email, password });
+    forgetCustomerData();
     setUser(toUser(data));
   };
 
   const logout = () => {
-    authAPI.logout();
     setUser(null);
+    forgetCustomerData();
+    void authAPI.logout();
   };
 
   return (

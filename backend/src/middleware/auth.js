@@ -9,10 +9,7 @@ function signToken(user) {
   });
 }
 
-function readBearer(req) {
-  const h = req.headers.authorization || '';
-  return h.startsWith('Bearer ') ? h.slice(7).trim() : null;
-}
+const { readSessionToken } = require('../utils/session');
 
 /** Resolves the user for a token, or throws 401. The role always comes from the DB. */
 async function userFromToken(token) {
@@ -30,15 +27,15 @@ async function userFromToken(token) {
 }
 
 async function protect(req, _res, next) {
-  const token = readBearer(req);
-  if (!token) throw ApiError.unauthorized('Not authorized, no token');
+  const token = readSessionToken(req);
+  if (!token) throw ApiError.unauthorized('Not authorized, please log in');
   req.user = await userFromToken(token);
   next();
 }
 
 /** Attaches req.user when a valid token is present; never fails because of a token. */
 async function optionalAuth(req, _res, next) {
-  const token = readBearer(req);
+  const token = readSessionToken(req);
   if (token) {
     try {
       req.user = await userFromToken(token);
@@ -50,9 +47,9 @@ async function optionalAuth(req, _res, next) {
 }
 
 function adminOnly(req, _res, next) {
-  if (!req.user) throw ApiError.unauthorized('Not authorized, no token');
+  if (!req.user) throw ApiError.unauthorized('Not authorized, please log in');
   if (req.user.role !== 'admin') throw ApiError.forbidden('Admin access required');
   next();
 }
 
-module.exports = { signToken, protect, optionalAuth, adminOnly, requireAdmin: [protect, adminOnly] };
+module.exports = { signToken, userFromToken, protect, optionalAuth, adminOnly, requireAdmin: [protect, adminOnly] };

@@ -1,5 +1,8 @@
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useDashboard } from "@/hooks/queries";
+import { qk } from "@/hooks/query-keys";
 import {
   Card,
   CardContent,
@@ -29,66 +32,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { format } from "date-fns";
 
 const Analytics: React.FC = () => {
-  // State for data
-  const [revenueData, setRevenueData] = useState<{ month: string; revenue: number }[]>([]);
-  const [topMoviesData, setTopMoviesData] = useState<{ name: string; tickets: number }[]>([]);
-  const [theaterData, setTheaterData] = useState<{ name: string; value: number }[]>([]);
-  const [demographicsData, setDemographicsData] = useState<{ name: string; value: number }[]>([]);
-  const [weeklyTrends, setWeeklyTrends] = useState<{ day: string; tickets: number }[]>([]);
-  const [dailyTicketSales, setDailyTicketSales] = useState<{ date: string; tickets: number; price: number }[]>([]);
-  const [movieRevenueData, setMovieRevenueData] = useState<{ 
-    id: string;
-    title: string;
-    revenue: number;
-    totalSeats: number;
-    bookedSeats: number;
-    availableSeats: number;
-    releaseDate: string;
-    endDate: string;
-    posterUrl: string;
-  }[]>([]);
-  const [showtimeRevenueData, setShowtimeRevenueData] = useState<{
-    id: string;
-    movieId: string;
-    movieTitle: string;
-    theaterId: string;
-    theaterName: string;
-    date: string;
-    time: string;
-    revenue: number;
-    totalSeats: number;
-    bookedSeats: number;
-    availableSeats: number;
-    price: number;
-    screen: string;
-    posterUrl: string;
-  }[]>([]);
-  const [historicalRevenueData, setHistoricalRevenueData] = useState<{
-    date: string;
-    showtimeRevenue: {
-      date: string;
-      totalRevenue: number;
-      totalSeats: number;
-      bookedSeats: number;
-      availableSeats: number;
-      showtimes: number;
-    }[];
-    movieRevenue: {
-      date: string;
-      movieId: string;
-      title: string;
-      revenue: number;
-      totalSeats: number;
-      bookedSeats: number;
-      availableSeats: number;
-      posterUrl: string;
-    }[];
-  }[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date());
   const [historyView, setHistoryView] = useState<'showtimes' | 'movies'>('showtimes');
-  const [loading, setLoading] = useState<boolean>(true);
-  const [summaryStats, setSummaryStats] = useState<{ title: string; value: string; change: string; positive: boolean }[]>([]);
-  const [error, setError] = useState<string | null>(null);
   
   // Date range state for ticket sales
   const [startDate, setStartDate] = useState<Date | undefined>(new Date(Date.now() - 14 * 24 * 60 * 60 * 1000)); // 14 days ago
@@ -105,114 +50,68 @@ const Analytics: React.FC = () => {
     return `₹${value.toLocaleString('en-IN')}`;
   };
 
-  // All figures come from the API. On failure a section is left empty and an
-  // error is shown; nothing is invented or cached in the browser.
-  const reportError = (section: string, err: unknown) => {
-    console.error(`Error fetching ${section}:`, err);
-    setError(`Some analytics could not be loaded (${section}): ${apiErrorMessage(err)}`);
-  };
+  // All figures come from the API, one query each, so a failing section stays empty
+  // while the rest load. Nothing is invented or cached beyond the query cache.
+  // Bookings and catalog changes refresh them live (LiveQuerySync).
+  const range = startDate && endDate ? { startDate: format(startDate, 'yyyy-MM-dd'), endDate: format(endDate, 'yyyy-MM-dd') } : null;
+  const day = selectedDate ? format(selectedDate, 'yyyy-MM-dd') : null;
 
-  const fetchDailyTicketSales = async () => {
-    if (!startDate || !endDate) return;
-    try {
-      const data = await adminDashboardAPI.getDailyTicketSales({
-        startDate: format(startDate, 'yyyy-MM-dd'),
-        endDate: format(endDate, 'yyyy-MM-dd'),
-      });
-      setDailyTicketSales(data || []);
-    } catch (err) {
-      setDailyTicketSales([]);
-      reportError('daily ticket sales', err);
-    }
-  };
+  const statsQ = useDashboard('stats', adminDashboardAPI.getStats);
+  const monthlyQ = useDashboard('monthly-revenue', adminDashboardAPI.getMonthlyRevenue);
+  const topMoviesQ = useDashboard('top-movies', adminDashboardAPI.getTopMovies);
+  const occupancyQ = useDashboard('theater-occupancy', adminDashboardAPI.getTheaterOccupancy);
+  const demographicsQ = useDashboard('demographics', adminDashboardAPI.getAudienceDemographics);
+  const weeklyQ = useDashboard('weekly-trends', adminDashboardAPI.getWeeklyTrends);
+  const historicalQ = useDashboard('historical-revenue', adminDashboardAPI.getHistoricalRevenue);
+  const dailyQ = useQuery({
+    queryKey: qk.admin.dashboard('daily-ticket-sales', range ?? {}),
+    queryFn: () => adminDashboardAPI.getDailyTicketSales(range!),
+    enabled: Boolean(range),
+    placeholderData: keepPreviousData,
+  });
+  const movieRevenueQ = useQuery({
+    queryKey: qk.admin.dashboard('movie-revenue', range ?? {}),
+    queryFn: () => adminDashboardAPI.getMovieRevenue(range!),
+    enabled: Boolean(range),
+    placeholderData: keepPreviousData,
+  });
+  const showtimeRevenueQ = useQuery({
+    queryKey: qk.admin.dashboard('showtime-revenue', { day }),
+    queryFn: () => adminDashboardAPI.getShowtimeRevenue({ startDate: day!, endDate: day! }),
+    enabled: Boolean(day),
+    placeholderData: keepPreviousData,
+  });
 
-  const fetchMovieRevenueData = async () => {
-    if (!startDate || !endDate) return;
-    try {
-      const data = await adminDashboardAPI.getMovieRevenue({
-        startDate: format(startDate, 'yyyy-MM-dd'),
-        endDate: format(endDate, 'yyyy-MM-dd'),
-      });
-      setMovieRevenueData(data || []);
-    } catch (err) {
-      setMovieRevenueData([]);
-      reportError('movie revenue', err);
-    }
-  };
+  const summaryStats = statsQ.data?.stats ?? [];
+  const revenueData = monthlyQ.data ?? [];
+  // The chart is labelled "tickets", so it plots tickets (a booking can hold several).
+  const topMoviesData = (topMoviesQ.data ?? []).map((movie) => ({ name: movie.title, tickets: movie.tickets }));
+  const theaterData = occupancyQ.data ?? [];
+  const demographicsData = demographicsQ.data ?? [];
+  const weeklyTrends = weeklyQ.data ?? [];
+  const historicalRevenueData = historicalQ.data ?? [];
+  const dailyTicketSales = dailyQ.data ?? [];
+  const movieRevenueData = movieRevenueQ.data ?? [];
+  const showtimeRevenueData = showtimeRevenueQ.data ?? [];
 
-  const fetchHistoricalRevenueData = async () => {
-    try {
-      const data = await adminDashboardAPI.getHistoricalRevenue();
-      setHistoricalRevenueData(data || []);
-    } catch (err) {
-      setHistoricalRevenueData([]);
-      reportError('historical revenue', err);
-    }
-  };
-
-  const fetchShowtimeRevenueData = async () => {
-    if (!selectedDate) return;
-    try {
-      const day = format(selectedDate, 'yyyy-MM-dd');
-      const data = await adminDashboardAPI.getShowtimeRevenue({ startDate: day, endDate: day });
-      setShowtimeRevenueData(data || []);
-    } catch (err) {
-      setShowtimeRevenueData([]);
-      reportError('showtime revenue', err);
-    }
-  };
-
-  useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      setError(null);
-      const [monthly, topMovies, occupancy, demographics, weekly, stats] = await Promise.allSettled([
-        adminDashboardAPI.getMonthlyRevenue(),
-        adminDashboardAPI.getTopMovies(),
-        adminDashboardAPI.getTheaterOccupancy(),
-        adminDashboardAPI.getAudienceDemographics(),
-        adminDashboardAPI.getWeeklyTrends(),
-        adminDashboardAPI.getStats(),
-      ]);
-      if (stats.status === 'fulfilled') setSummaryStats(stats.value?.stats || []);
-      else reportError('summary', stats.reason);
-
-      if (monthly.status === 'fulfilled') setRevenueData(monthly.value || []);
-      else reportError('monthly revenue', monthly.reason);
-
-      if (topMovies.status === 'fulfilled') {
-        setTopMoviesData((topMovies.value || []).map((movie: any) => ({
-          name: movie.title,
-          tickets: Number(movie.bookings) || 0,
-        })));
-      } else reportError('top movies', topMovies.reason);
-
-      if (occupancy.status === 'fulfilled') setTheaterData(occupancy.value || []);
-      else reportError('theater occupancy', occupancy.reason);
-
-      if (demographics.status === 'fulfilled') setDemographicsData(demographics.value || []);
-      else reportError('audience demographics', demographics.reason);
-
-      if (weekly.status === 'fulfilled') setWeeklyTrends(weekly.value || []);
-      else reportError('weekly trends', weekly.reason);
-
-      await fetchHistoricalRevenueData();
-      setLoading(false);
-    };
-
-    fetchData();
-  }, []);
-
-  // Refetch daily ticket sales and movie revenue when date range changes
-  useEffect(() => {
-    fetchDailyTicketSales();
-    fetchMovieRevenueData();
-  }, [startDate, endDate]);
-  
-  // Refetch showtime revenue when selected date changes
-  useEffect(() => {
-    fetchShowtimeRevenueData();
-  }, [selectedDate]);
+  const loading = [statsQ, monthlyQ, topMoviesQ, occupancyQ, demographicsQ, weeklyQ, historicalQ].some((q) => q.isPending);
+  const failed = (
+    [
+      ['summary', statsQ],
+      ['monthly revenue', monthlyQ],
+      ['top movies', topMoviesQ],
+      ['theater occupancy', occupancyQ],
+      ['audience demographics', demographicsQ],
+      ['weekly trends', weeklyQ],
+      ['historical revenue', historicalQ],
+      ['daily ticket sales', dailyQ],
+      ['movie revenue', movieRevenueQ],
+      ['showtime revenue', showtimeRevenueQ],
+    ] as const
+  ).filter(([, q]) => q.isError);
+  const error = failed.length
+    ? `Some analytics could not be loaded (${failed.map(([name]) => name).join(', ')}): ${apiErrorMessage(failed[0][1].error)}`
+    : null;
 
   // Show loading state
   if (loading) {
@@ -231,7 +130,7 @@ const Analytics: React.FC = () => {
       <h1 className="text-2xl font-bold text-white">Analytics Dashboard</h1>
       
       {error && (
-        <div className="bg-red-500/20 text-red-500 p-4 rounded-md mb-4">
+        <div className="bg-red-500/20 text-red-300 p-4 rounded-md mb-4">
           {error}
         </div>
       )}
@@ -307,9 +206,9 @@ const Analytics: React.FC = () => {
                   />
                   <YAxis stroke="#999" />
                   <Tooltip
-                    formatter={(value: any, name: string) => {
+                    formatter={(value: number | string, name: string) => {
                       if (name === 'tickets') return [value, 'Tickets Sold'];
-                      if (name === 'price') return [formatCurrency(value), 'Ticket Price'];
+                      if (name === 'price') return [formatCurrency(Number(value)), 'Ticket Price'];
                       return [value, name];
                     }}
                     labelFormatter={(label) => {
@@ -400,7 +299,7 @@ const Analytics: React.FC = () => {
                         </div>
                         <div>
                           <div className="text-gray-400">Booked</div>
-                          <div className="text-green-500">{showtime.bookedSeats}</div>
+                          <div className="text-green-400">{showtime.bookedSeats}</div>
                         </div>
                         <div>
                           <div className="text-gray-400">Available</div>
@@ -490,7 +389,7 @@ const Analytics: React.FC = () => {
                     <div className="flex-1">
                       <h3 className="text-white font-medium text-lg mb-1">{movie.title}</h3>
                       <div className="text-gray-400 text-sm mb-2">
-                        {format(new Date(movie.releaseDate), 'MMM dd, yyyy')} - {format(new Date(movie.endDate), 'MMM dd, yyyy')}
+                        {movie.releaseDate ? format(new Date(movie.releaseDate), 'MMM dd, yyyy') : '?'} - {movie.endDate ? format(new Date(movie.endDate), 'MMM dd, yyyy') : '?'}
                       </div>
                       <div className="text-white font-semibold text-xl mb-2">
                         {formatCurrency(movie.revenue)}
@@ -502,7 +401,7 @@ const Analytics: React.FC = () => {
                         </div>
                         <div>
                           <div className="text-gray-400">Booked</div>
-                          <div className="text-green-500">{movie.bookedSeats}</div>
+                          <div className="text-green-400">{movie.bookedSeats}</div>
                         </div>
                         <div>
                           <div className="text-gray-400">Available</div>
@@ -593,8 +492,8 @@ const Analytics: React.FC = () => {
                       <YAxis yAxisId="left" stroke="#9b87f5" tickFormatter={formatCurrency} />
                       <YAxis yAxisId="right" orientation="right" stroke="#4CAF50" />
                       <Tooltip
-                        formatter={(value: any, name: string) => {
-                          if (name === 'revenue') return [formatCurrency(value), 'Revenue'];
+                        formatter={(value: number | string, name: string) => {
+                          if (name === 'revenue') return [formatCurrency(Number(value)), 'Revenue'];
                           if (name === 'bookedSeats') return [value, 'Booked Seats'];
                           if (name === 'availableSeats') return [value, 'Available Seats'];
                           return [value, name];
@@ -706,7 +605,7 @@ const Analytics: React.FC = () => {
                                   <td className="py-3 px-4 text-white">{topMovie.title} ({formatCurrency(topMovie.revenue)})</td>
                                 </>
                               )}
-                              <td className="py-3 px-4 text-green-500">{bookedSeats}</td>
+                              <td className="py-3 px-4 text-green-400">{bookedSeats}</td>
                               <td className="py-3 px-4 text-yellow-500">{availableSeats}</td>
                               <td className="py-3 px-4">
                                 <div className="flex items-center">
@@ -752,7 +651,7 @@ const Analytics: React.FC = () => {
                   <XAxis dataKey="month" stroke="#999" />
                   <YAxis stroke="#999" tickFormatter={formatCurrency} />
                   <Tooltip
-                    formatter={(value: any) => [formatCurrency(value), 'Revenue']}
+                    formatter={(value: number | string) => [formatCurrency(Number(value)), 'Revenue']}
                     contentStyle={{ backgroundColor: '#1A1F2C', border: '1px solid #333' }}
                     labelStyle={{ color: '#fff' }}
                   />
@@ -774,7 +673,7 @@ const Analytics: React.FC = () => {
             <CardContent className="p-6">
               <div className="text-gray-400 text-sm">{stat.title}</div>
               <div className="text-white text-2xl font-bold mt-2">{stat.value}</div>
-              <div className={`${stat.positive ? "bg-green-500/20 text-green-500" : "bg-red-500/20 text-red-500"} text-xs px-2 py-1 rounded-full w-fit mt-2`}>
+              <div className={`${stat.positive ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-300"} text-xs px-2 py-1 rounded-full w-fit mt-2`}>
                 {stat.change}
               </div>
             </CardContent>
@@ -841,11 +740,11 @@ const Analytics: React.FC = () => {
                     label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
                   >
                     {theaterData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} aria-label={`${entry.name}: ${entry.value}`} />
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(value: any) => [`${value}%`, 'Occupancy Rate']}
+                    formatter={(value: number | string) => [`${value}%`, 'Occupancy Rate']}
                     contentStyle={{ backgroundColor: '#1A1F2C', border: '1px solid #333' }}
                     labelStyle={{ color: '#fff' }}
                   />
@@ -873,17 +772,18 @@ const Analytics: React.FC = () => {
                     data={demographicsData}
                     cx="50%"
                     cy="50%"
+                    labelLine={false}
                     outerRadius={110}
                     fill="#8884d8"
                     dataKey="value"
                     label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
                   >
                     {demographicsData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} aria-label={`${entry.name}: ${entry.value}`} />
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(value: any) => [`${value}%`, 'Percentage']}
+                    formatter={(value: number | string) => [`${value}%`, 'Percentage']}
                     contentStyle={{ backgroundColor: '#1A1F2C', border: '1px solid #333' }}
                     labelStyle={{ color: '#fff' }}
                   />

@@ -1,0 +1,49 @@
+# FilmFlex with Docker: MongoDB, the API and the web app (nginx), all free images.
+#
+#   cp backend/.env.example backend/.env    # fill in JWT_SECRET, ADMIN_*, Stripe test keys
+#   docker compose up -d --build
+#   docker compose run --rm api npm run seed
+#   open http://localhost:8080
+#
+# The API runs in production mode. MONGODB_URI, NODE_ENV and FRONTEND_URL from backend/.env
+# are replaced by the values below; everything else (secrets included) comes from that file.
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: mongodb://mongo:27017/flimflex
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    # Not published: the web container proxies /api and /socket.io to it.
+    expose:
+      - "5000"
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  mongo-data:

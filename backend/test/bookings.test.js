@@ -1,4 +1,5 @@
-const { describe, it, before, after, beforeEach } = require('node:test');
+const { describe, it, before, after, beforeEach, mock } = require('node:test');
+const pino = require('pino');
 const assert = require('node:assert/strict');
 const {
   startTestServer, registerUser, createAdmin, createShowtime, moveShowtimeTo, startCheckout, payAndNotify, sendWebhook,
@@ -8,6 +9,8 @@ const Booking = require('../src/models/Booking');
 const WebhookEvent = require('../src/models/WebhookEvent');
 const payments = require('../src/services/paymentService');
 const bookingService = require('../src/services/bookingService');
+const seatService = require('../src/services/seatService');
+const paymentLog = require('../src/utils/logger').forArea('payment');
 
 describe('bookings and Stripe payments', () => {
   let srv;
@@ -146,6 +149,86 @@ describe('bookings and Stripe payments', () => {
     assert.equal(await WebhookEvent.countDocuments(), 3);
   });
 
+  // No multi-document transactions (standalone MongoDB): a confirmation that stops halfway
+  // must be finished by Stripe's next delivery, never left paid-but-pending.
+  it('a confirmation that failed after booking the seats is finished by the retry, seats counted once', async () => {
+    const { booking, checkout } = await startCheckout(api, alice, showtime._id, ['F1', 'F2']);
+    const event = fake.pay(checkout.sessionId);
+    const original = seatService.bookSeats;
+    seatService.bookSeats = async (b) => {
+      await original(b);
+      throw new Error('lost the database connection');
+    };
+    let first;
+    try {
+      first = await sendWebhook(api, event);
+    } finally {
+      seatService.bookSeats = original;
+    }
+    assert.equal(first.status, 500, 'Stripe gets an error, so it retries');
+    const half = await Booking.findById(booking._id);
+    assert.equal(half.status, 'pending');
+    assert.ok(half.payment.paymentIntentId, 'the payment claim was saved before the failure');
+
+    const retry = await sendWebhook(api, event);
+    assert.equal(retry.status, 200);
+    assert.equal(retry.body.outcome, 'confirmed');
+    assert.equal((await Booking.findById(booking._id)).status, 'confirmed');
+    assert.equal((await Showtime.findById(showtime._id)).bookedCount, 2, 'seats counted once');
+    assert.equal(fake.refunds.length, 0, 'its own seats are not mistaken for a conflict');
+    const again = fake.event('checkout.session.async_payment_succeeded', event.data.object);
+    assert.equal((await sendWebhook(api, again)).body.outcome, 'already_processed');
+  });
+
+  it('an event left "processing" by a crashed run is taken over after the lease, not while it may be in flight', async () => {
+    const { booking, checkout } = await startCheckout(api, alice, showtime._id, ['G1']);
+    const event = fake.pay(checkout.sessionId);
+    const session = event.data.object;
+    // What a crash right after the payment claim leaves behind.
+    await WebhookEvent.create({ _id: event.id, type: event.type });
+    await Booking.updateOne({ _id: booking._id }, {
+      $set: { 'payment.paymentIntentId': session.payment_intent, 'payment.status': 'paid', 'payment.amount': session.amount_total, 'payment.currency': 'inr' },
+    });
+
+    const inFlight = await sendWebhook(api, event);
+    assert.equal(inFlight.body.duplicate, true, 'a recent record may be a run still working');
+    assert.equal((await Booking.findById(booking._id)).status, 'pending');
+
+    await WebhookEvent.collection.updateOne({ _id: event.id }, { $set: { updatedAt: new Date(Date.now() - 10 * 60 * 1000) } });
+    const takeover = await sendWebhook(api, event);
+    assert.equal(takeover.body.outcome, 'confirmed');
+    assert.equal((await WebhookEvent.findById(event.id)).status, 'done');
+    assert.equal((await Booking.findById(booking._id)).status, 'confirmed');
+    assert.equal((await Showtime.findById(showtime._id)).bookedCount, 1);
+  });
+
+  it('a refund interrupted halfway is completed by the retry, exactly once', async () => {
+    const { booking, checkout } = await startCheckout(api, alice, showtime._id, ['H1']);
+    const event = fake.pay(checkout.sessionId, { amount_total: 100 }); // mismatch: must be refunded
+    const original = payments.refundPayment;
+    payments.refundPayment = async () => {
+      throw new Error('process stopped before calling Stripe');
+    };
+    let first;
+    try {
+      first = await sendWebhook(api, event);
+    } finally {
+      payments.refundPayment = original;
+    }
+    assert.equal(first.status, 500);
+    const half = await Booking.findById(booking._id);
+    assert.equal(half.status, 'cancelled');
+    assert.equal(half.refund && half.refund.status, undefined, 'no refund recorded yet');
+
+    const retry = await sendWebhook(api, event);
+    assert.equal(retry.body.outcome, 'refunded_payment_mismatch');
+    assert.equal((await Booking.findById(booking._id)).refund.status, 'processed');
+    assert.equal(fake.refunds.length, 1);
+    const later = fake.event('checkout.session.async_payment_succeeded', event.data.object);
+    assert.equal((await sendWebhook(api, later)).body.outcome, 'already_processed');
+    assert.equal(fake.refunds.length, 1, 'refunded once');
+  });
+
   it('rejects webhooks with a bad, missing or replayed-with-changes signature', async () => {
     const { booking, checkout } = await startCheckout(api, alice, showtime._id, ['E1']);
     const event = fake.pay(checkout.sessionId);
@@ -178,7 +261,7 @@ describe('bookings and Stripe payments', () => {
     assert.equal((await api().post(`/api/showtimes/${showtime._id}/lock-seats`).set(bob.auth).send({ seats: ['E2'] })).status, 200, 'seat released');
   });
 
-  it('ignores live-mode events and sessions that do not belong to FlimFlex', async () => {
+  it('ignores live-mode events and sessions that do not belong to FilmFlex', async () => {
     const { booking, checkout } = await startCheckout(api, alice, showtime._id, ['E3']);
     const live = fake.pay(checkout.sessionId);
     live.livemode = true;
@@ -246,6 +329,29 @@ describe('bookings and Stripe payments', () => {
       await expireHold(booking._id, ['F4']);
       await bookingService.sweep();
       assert.equal((await sendWebhook(api, lateEvent)).body.outcome, 'confirmed');
+      assert.equal((await Booking.findById(booking._id)).status, 'confirmed');
+    });
+
+    it('paid but the webhook never came: flagged once, still pending, confirmed when the event is replayed', async () => {
+      const { booking, checkout } = await startCheckout(api, alice, showtime._id, ['F6']);
+      const event = fake.pay(checkout.sessionId); // Stripe took the money; the event is not delivered
+      await expireHold(booking._id, ['F6']);
+      // The service logs through pino; capture every warning it writes, whatever the log level.
+      const warnings = [];
+      const capture = pino({ level: 'warn' }, { write: (line) => warnings.push(JSON.parse(line).msg) });
+      const logged = mock.method(paymentLog, 'warn', (...args) => capture.warn(...args));
+      try {
+        await bookingService.sweep();
+        await bookingService.sweep(); // already reported: no second warning, no second Stripe call
+      } finally {
+        logged.mock.restore();
+      }
+      const flagged = await Booking.findById(booking._id);
+      assert.equal(flagged.status, 'pending', 'only the signed webhook may confirm it');
+      assert.ok(flagged.payment.awaitingWebhookSince);
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /stripe listen/);
+      assert.equal((await sendWebhook(api, event)).body.outcome, 'confirmed'); // `stripe events resend`
       assert.equal((await Booking.findById(booking._id)).status, 'confirmed');
     });
 

@@ -1,5 +1,5 @@
 /**
- * Seeds the database with the FlimFlex sample data, one admin account, the
+ * Seeds the database with the FilmFlex sample data, one admin account, the
  * promo codes and default settings. Safe to run repeatedly: records are
  * matched by title / name / code / slot, so nothing is duplicated.
  *
@@ -17,10 +17,10 @@ const Showtime = require('../src/models/Showtime');
 const Booking = require('../src/models/Booking');
 const Promo = require('../src/models/Promo');
 const Settings = require('../src/models/Settings');
-const { seedMovies, seedTheaters, seedShowtimes } = require('../seedData');
-const { parseDurationMinutes, formatDuration, localDateString, addDays, toInstant, normalizeTime } = require('../src/utils/time');
+const { seedMovies, seedTheaters } = require('../seedData');
+const { parseDurationMinutes, formatDuration } = require('../src/utils/time');
 const { parseAmount } = require('../src/utils/format');
-const { seatsPerRowFor } = require('../src/services/seatService');
+const schedule = require('../src/services/scheduleService');
 
 const DAYS_OF_SHOWS = 7;
 
@@ -100,6 +100,7 @@ async function seedMoviesAndTheaters() {
       established: t.established,
       seatingTypes: t.seatingTypes,
       imageUrl: t.imageUrl,
+      basePrice: t.basePrice,
     };
     const saved = await Theater.findOneAndUpdate({ name: t.name }, { $set: doc }, { upsert: true, returnDocument: 'after', runValidators: true });
     theaterIds.set(t.id, saved);
@@ -108,42 +109,15 @@ async function seedMoviesAndTheaters() {
   return { movieIds, theaterIds };
 }
 
-/** The original showtimes were all on 2024-01-20; the same daily schedule runs for the next 7 days. */
-async function seedShowtimeSchedule({ movieIds, theaterIds }) {
-  const today = localDateString();
-  let created = 0;
-  let kept = 0;
-  for (let day = 0; day < DAYS_OF_SHOWS; day++) {
-    const date = addDays(today, day);
-    for (const s of seedShowtimes) {
-      const movie = movieIds.get(s.movieId);
-      const theater = theaterIds.get(s.theaterId);
-      const time = normalizeTime(s.time);
-      const screen = String(parseInt(String(s.screen).replace(/\D/g, ''), 10));
-      const totalSeats = s.availableSeats;
-      const key = { theaterId: theater._id, screen, date, time };
-      const res = await Showtime.updateOne(
-        key,
-        {
-          $setOnInsert: {
-            ...key,
-            movieId: movie._id,
-            startsAt: toInstant(date, time),
-            price: parseAmount(s.price),
-            totalSeats,
-            seatsPerRow: seatsPerRowFor(totalSeats),
-            status: 'scheduled',
-            bookedCount: 0,
-            seats: {},
-          },
-        },
-        { upsert: true }
-      );
-      if (res.upsertedCount) created++;
-      else kept++;
-    }
-  }
-  log(`Showtimes: ${created} created, ${kept} already present (${DAYS_OF_SHOWS} days from ${today}).`);
+/**
+ * Shows for today and the next DAYS_OF_SHOWS - 1 days, generated the same way the
+ * server keeps its schedule rolling. Screen-days that already have shows are kept.
+ */
+async function seedShowtimeSchedule() {
+  await schedule.updateStatuses();
+  const created = await schedule.fillSchedule({ days: DAYS_OF_SHOWS });
+  const upcoming = await Showtime.countDocuments({ startsAt: { $gt: new Date() }, status: 'scheduled' });
+  log(`Showtimes: ${created} created, ${upcoming} upcoming in total (next ${DAYS_OF_SHOWS} days).`);
 }
 
 async function seedPromos() {
@@ -151,6 +125,21 @@ async function seedPromos() {
     await Promo.updateOne({ code: p.code }, { $set: { active: true, validUntil: null, ...p } }, { upsert: true });
   }
   log(`Promos: ${PROMOS.length}`);
+}
+
+/**
+ * The app was renamed from "FlimFlex" to "FilmFlex". Databases seeded before the
+ * rename still hold the old defaults; replace them, leaving customised values alone.
+ */
+async function renameOldBrand() {
+  const fixes = [
+    [Settings, { siteName: 'FlimFlex' }, { siteName: 'FilmFlex' }],
+    [Settings, { 'emailSettings.emailFooter': '© FlimFlex - Your premier movie ticket booking service.' }, { 'emailSettings.emailFooter': '© FilmFlex - Your premier movie ticket booking service.' }],
+    [User, { name: 'FlimFlex Admin', role: 'admin' }, { name: 'FilmFlex Admin' }],
+  ];
+  let changed = 0;
+  for (const [Model, filter, set] of fixes) changed += (await Model.updateMany(filter, { $set: set })).modifiedCount;
+  if (changed) log(`Renamed ${changed} old "FlimFlex" value(s) to "FilmFlex".`);
 }
 
 async function main() {
@@ -164,10 +153,11 @@ async function main() {
   }
 
   await seedAdmin();
-  const refs = await seedMoviesAndTheaters();
-  await seedShowtimeSchedule(refs);
+  await seedMoviesAndTheaters();
+  await seedShowtimeSchedule();
   await seedPromos();
   await Settings.getSingleton();
+  await renameOldBrand();
   await Promise.all([User, Movie, Theater, Showtime, Booking, Promo, Settings].map((M) => M.syncIndexes()));
   log('Done.');
 }

@@ -1,12 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { 
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -16,140 +14,38 @@ import {
   PopoverContent, 
   PopoverTrigger 
 } from "@/components/ui/popover";
-import { addDays, format, isSameDay, parseISO } from "date-fns";
+import { format } from "date-fns";
 import { CalendarIcon, Loader2, Search } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { theatersAPI, showtimesAPI } from "@/utils/api";
-
-// Define interfaces for the data types
-interface Theater {
-  _id: string;
-  name: string;
-  location: string;
-}
-
-interface Movie {
-  _id: string;
-  title: string;
-  posterUrl: string;
-  duration: string;
-  genre: string[];
-  rating: number;
-}
-
-interface ShowtimeTime {
-  id: string;
-  time: string;
-  screen: string;
-  price: string;
-  availableSeats: number;
-  date: string;
-}
-
-interface MovieShowtime {
-  movie: Movie;
-  times: ShowtimeTime[];
-}
-
-interface TheaterShowtimes {
-  theater: Theater;
-  movies: MovieShowtime[];
-}
+import { useAvailableDates, useGroupedShowtimes, useTheaters } from "@/hooks/queries";
+import type { ShowtimeQuery, TheaterShowtimes } from "@/types/api.generated";
 
 const Showtimes: React.FC = () => {
-  const [theaters, setTheaters] = useState<Theater[]>([]);
   const [searchParams] = useSearchParams();
   const [selectedTheater, setSelectedTheater] = useState<string | null>(searchParams.get("theater"));
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [searchQuery, setSearchQuery] = useState("");
-  const [showtimesByTheater, setShowtimesByTheater] = useState<Record<string, { theater: Theater; movies: MovieShowtime[] }>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [availableDates, setAvailableDates] = useState<string[]>([]);
 
-  // Fetch theaters
-  useEffect(() => {
-    const fetchTheaters = async () => {
-      try {
-        const data = await theatersAPI.getAll({ status: 'active' });
-        setTheaters(data);
-      } catch (err) {
-        console.error("Error fetching theaters:", err);
-        setError("Failed to load theaters. Please try again later.");
-      }
-    };
-    
-    fetchTheaters();
-  }, []);
+  // Show, theater and seat-count changes arrive live (LiveQuerySync invalidates these queries).
+  const theaters = useTheaters({ status: 'active' }).data ?? [];
+  const availableDates = useAvailableDates().data ?? [];
+  const groupedParams: ShowtimeQuery = { date: format(selectedDate, 'yyyy-MM-dd') };
+  if (selectedTheater) groupedParams.theaterId = selectedTheater;
+  const groupedQuery = useGroupedShowtimes(groupedParams);
+  const loading = groupedQuery.isPending;
+  const error = groupedQuery.isError ? "Failed to load showtimes. Please try again later." : "";
 
-  // Fetch available dates
-  useEffect(() => {
-    const fetchAvailableDates = async () => {
-      try {
-        const dates = await showtimesAPI.getAvailableDates();
-        setAvailableDates(dates);
-      } catch (err) {
-        console.error("Error fetching available dates:", err);
-      }
-    };
-    
-    fetchAvailableDates();
-  }, []);
-
-  // Fetch showtimes when date or selected theater changes
-  useEffect(() => {
-    const fetchShowtimes = async () => {
-      try {
-        setLoading(true);
-        const formattedDate = format(selectedDate, 'yyyy-MM-dd');
-        
-        // Prepare params for the API call
-        const params: Record<string, any> = { date: formattedDate };
-        if (selectedTheater) {
-          params.theaterId = selectedTheater;
-        }
-        
-        const data = await showtimesAPI.getGrouped(params);
-        
-        // Transform the data to match our component's expected format
-        const showtimesByTheaterMap: Record<string, { theater: Theater; movies: MovieShowtime[] }> = {};
-        
-        data.forEach((item: { theater: Theater; movies: MovieShowtime[] }) => {
-          // Skip items with missing theater data
-          if (!item.theater || !item.theater._id) {
-            console.warn('Skipping showtime item with missing theater data');
-            return;
-          }
-          
-          // Filter movies with proper null checks
-          const filteredMovies = (item.movies || []).filter(movieShowtime => {
-            // Skip items with missing movie data
-            if (!movieShowtime || !movieShowtime.movie || !movieShowtime.movie.title) {
-              return false;
-            }
-            return !searchQuery || movieShowtime.movie.title.toLowerCase().includes(searchQuery.toLowerCase());
-          });
-          
-          showtimesByTheaterMap[item.theater._id] = {
-            theater: item.theater,
-            movies: filteredMovies
-          };
-        });
-        
-        setShowtimesByTheater(showtimesByTheaterMap);
-        setError("");
-      } catch (err) {
-        console.error("Error fetching showtimes:", err);
-        setError("Failed to load showtimes. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    fetchShowtimes();
-  }, [selectedDate, selectedTheater, searchQuery]);
+  // The title search filters what is loaded; it needs no request.
+  const showtimesByTheater = useMemo(() => {
+    const map: Record<string, TheaterShowtimes> = {};
+    const needle = searchQuery.toLowerCase();
+    for (const item of groupedQuery.data ?? []) {
+      const movies = item.movies.filter((ms) => !needle || ms.movie.title.toLowerCase().includes(needle));
+      map[item.theater._id] = { theater: item.theater, movies };
+    }
+    return map;
+  }, [groupedQuery.data, searchQuery]);
 
   return (
     <div className="container mx-auto py-6 px-4">
@@ -212,7 +108,7 @@ const Showtimes: React.FC = () => {
         <div className="space-y-2">
           <label htmlFor="search" className="text-sm font-medium text-gray-300">Search Movie</label>
           <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-500" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
             <Input 
               id="search"
               placeholder="Search by movie title" 
@@ -226,7 +122,7 @@ const Showtimes: React.FC = () => {
       
       {loading ? (
         <div className="flex justify-center items-center py-20">
-          <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary" />
+          <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary-text" />
           <span className="ml-2 text-white">Loading showtimes...</span>
         </div>
       ) : error ? (
@@ -254,7 +150,7 @@ const Showtimes: React.FC = () => {
                 <div key={movie._id} className="border-t border-white/10 pt-4">
                   <div className="flex justify-between items-start mb-3">
                     <div>
-                      <Link to={`/movies/${movie._id}`} className="text-white hover:text-filmflex-primary font-medium">
+                      <Link to={`/movies/${movie._id}`} className="text-white hover:text-filmflex-primary-text font-medium">
                         {movie.title}
                       </Link>
                       <div className="flex items-center gap-3 mt-1">
@@ -264,7 +160,7 @@ const Showtimes: React.FC = () => {
                         </Badge>
                       </div>
                     </div>
-                    <Button variant="ghost" size="sm" className="text-filmflex-primary" asChild>
+                    <Button variant="ghost" size="sm" className="text-filmflex-primary-text" asChild>
                       <Link to={`/movies/${movie._id}`}>Details</Link>
                     </Button>
                   </div>

@@ -51,7 +51,7 @@ const Offers: React.FC = () => {
       case "bogo":
         return <Clock className="h-8 w-8 text-yellow-400" />;
       default:
-        return <Percent className="h-8 w-8 text-filmflex-primary" />;
+        return <Percent className="h-8 w-8 text-filmflex-primary-text" />;
     }
   };
 
@@ -116,7 +116,7 @@ const Offers: React.FC = () => {
               <div className="bg-filmflex-dark/80 rounded py-2 px-3 flex justify-between items-center">
                 <div>
                   <span className="text-xs text-gray-400">Promo Code</span>
-                  <p className="font-mono font-medium text-filmflex-primary">{offer.code}</p>
+                  <p className="font-mono font-medium text-filmflex-primary-text">{offer.code}</p>
                 </div>
                 {offer.redeemOnline ? (
                   <Button

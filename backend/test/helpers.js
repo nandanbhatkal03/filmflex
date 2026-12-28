@@ -139,19 +139,46 @@ async function startTestServer() {
   };
 }
 
+/** The cookies a response set, as { name: value }. */
+function cookiesFrom(res) {
+  const out = {};
+  for (const c of res.headers['set-cookie'] || []) {
+    const [pair] = c.split(';');
+    const i = pair.indexOf('=');
+    out[pair.slice(0, i)] = decodeURIComponent(pair.slice(i + 1));
+  }
+  return out;
+}
+
+/**
+ * The headers a browser would send for this session: the session and CSRF cookies,
+ * the CSRF header, and X-Auth-Scope for admin sessions. `token` is the raw session
+ * cookie (tests that tamper with it, or open sockets, need it).
+ */
+function sessionFrom(res, scope = 'user') {
+  const cookies = cookiesFrom(res);
+  const name = scope === 'admin' ? 'ff_admin' : 'ff_user';
+  const token = cookies[name];
+  if (!token) throw new Error(`no ${name} cookie in response: ${res.status} ${JSON.stringify(res.body)}`);
+  const csrf = cookies.ff_csrf || res.body.csrfToken;
+  const auth = { Cookie: `${name}=${token}; ff_csrf=${csrf}`, 'X-CSRF-Token': csrf };
+  if (scope === 'admin') auth['X-Auth-Scope'] = 'admin';
+  return { token, csrf, auth, cookie: `${name}=${token}` };
+}
+
 let userCounter = 0;
 async function registerUser(api, overrides = {}) {
   const body = { name: 'Test User', email: `user${++userCounter}_${Date.now()}@example.com`, password: 'secret123', ...overrides };
   const res = await api().post('/api/users').send(body);
   if (res.status !== 201) throw new Error(`register failed: ${res.status} ${JSON.stringify(res.body)}`);
-  return { ...res.body, password: body.password, auth: { Authorization: `Bearer ${res.body.token}` } };
+  return { ...res.body, password: body.password, ...sessionFrom(res, 'user') };
 }
 
 async function createAdmin(api) {
   const email = `admin${++userCounter}@example.com`;
   await User.create({ name: 'Admin', email, password: 'adminpass123', role: 'admin' });
   const res = await api().post('/api/users/admin/login').send({ email, password: 'adminpass123' });
-  return { ...res.body, auth: { Authorization: `Bearer ${res.body.token}` } };
+  return { ...res.body, ...sessionFrom(res, 'admin') };
 }
 
 /** A movie, an active theater and a showtime `daysAhead` days from today at `time`. */
@@ -210,6 +237,8 @@ async function payAndNotify(api, fake, sessionId, overrides) {
 }
 
 module.exports = {
+  cookiesFrom,
+  sessionFrom,
   startTestServer,
   registerUser,
   createAdmin,

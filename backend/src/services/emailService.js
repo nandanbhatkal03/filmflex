@@ -1,6 +1,7 @@
 const nodemailer = require('nodemailer');
 const { config } = require('../config/env');
 const { formatINR } = require('../utils/format');
+const log = require('../utils/logger').forArea('email');
 
 let transporterPromise = null;
 let lastPreviewUrl = null;
@@ -29,7 +30,7 @@ async function buildTransporter() {
         return nodemailer.createTransport({ host: 'smtp.ethereal.email', port: 587, auth: { user: e.user, pass: e.password } });
       }
       const account = await nodemailer.createTestAccount();
-      console.log(`[email] Ethereal test inbox created: ${account.user} (log in at https://ethereal.email with password ${account.pass})`);
+      log.info(`Ethereal test inbox created: ${account.user} (log in at https://ethereal.email with password ${account.pass})`);
       return nodemailer.createTransport({ host: account.smtp.host, port: account.smtp.port, secure: account.smtp.secure, auth: { user: account.user, pass: account.pass } });
     }
   }
@@ -38,7 +39,7 @@ async function buildTransporter() {
 function getTransporter() {
   if (!transporterPromise) {
     transporterPromise = buildTransporter().catch((err) => {
-      console.warn(`[email] Could not set up the "${config.email.provider}" transport: ${err.message}`);
+      log.warn({ provider: config.email.provider, err }, 'could not set up the email transport');
       transporterPromise = null;
       return null;
     });
@@ -55,11 +56,11 @@ async function send({ to, subject, text, html }) {
     const preview = nodemailer.getTestMessageUrl(info);
     if (preview) {
       lastPreviewUrl = preview;
-      console.log(`[email] "${subject}" to ${to}. Preview: ${preview}`);
+      log.info({ subject, to, preview }, 'email sent to the Ethereal test inbox');
     }
     return { sent: true, preview: preview || null };
   } catch (err) {
-    console.warn(`[email] Failed to send "${subject}" to ${to}: ${err.message}`);
+    log.warn({ subject, to, err }, 'email not sent');
     return { sent: false, reason: err.message };
   }
 }
@@ -70,11 +71,11 @@ function escapeHtml(s) {
 
 async function sendPasswordReset(user, resetUrl) {
   if (config.email.provider === 'none' && !config.isProd) {
-    console.log(`[email] Password reset link for ${user.email}: ${resetUrl}`);
+    log.info({ to: user.email, resetUrl }, 'password reset link (EMAIL_PROVIDER=none, development only)');
   }
   return send({
     to: user.email,
-    subject: 'Reset your FlimFlex password',
+    subject: 'Reset your FilmFlex password',
     text: `Hi ${user.name},\n\nReset your password using this link (valid for 1 hour):\n${resetUrl}\n\nIf you didn't ask for this, ignore this email.`,
     html: `<p>Hi ${escapeHtml(user.name)},</p><p>Reset your password using the link below (valid for 1 hour):</p><p><a href="${escapeHtml(resetUrl)}">Reset password</a></p><p>If you didn't ask for this, ignore this email.</p>`,
   });
@@ -94,7 +95,7 @@ async function sendBookingConfirmation(booking, { movie, theater, showtime, foot
   ].filter(Boolean);
   return send({
     to: booking.customerEmail,
-    subject: `FlimFlex booking confirmed: ${movie.title} (${booking.confirmationCode})`,
+    subject: `FilmFlex booking confirmed: ${movie.title} (${booking.confirmationCode})`,
     text: `Hi ${booking.customerName},\n\nYour booking is confirmed.\n\n${lines.join('\n')}\n\n${footer || ''}`,
     html: `<p>Hi ${escapeHtml(booking.customerName)},</p><p>Your booking is confirmed.</p><ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul><p style="color:#888">${escapeHtml(footer || '')}</p>`,
   });
@@ -103,8 +104,8 @@ async function sendBookingConfirmation(booking, { movie, theater, showtime, foot
 async function sendCancellation(booking, { movie, refunded }) {
   return send({
     to: booking.customerEmail,
-    subject: `FlimFlex booking cancelled (${booking.confirmationCode})`,
-    text: `Hi ${booking.customerName},\n\nYour booking for ${movie.title} (seats ${booking.seats.join(', ')}) has been cancelled.${refunded ? ` A full refund of ${formatINR(booking.totalAmount)} has been requested and should reach you in 5-7 working days.` : ''}`,
+    subject: `FilmFlex booking cancelled (${booking.confirmationCode})`,
+    text: `Hi ${booking.customerName},\n\nYour booking for ${movie.title} (seats ${booking.seats.join(', ')}) has been cancelled.${refunded ? ` A full refund of ${formatINR(booking.totalAmount)} has been requested and should reach you in 5-10 working days.` : ''}`,
   });
 }
 

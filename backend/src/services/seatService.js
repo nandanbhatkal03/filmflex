@@ -2,6 +2,7 @@ const Showtime = require('../models/Showtime');
 const ApiError = require('../utils/ApiError');
 const { config } = require('../config/env');
 const socket = require('./socketService');
+const log = require('../utils/logger').forArea('socket');
 
 /**
  * All seat state changes go through this file. Each change is ONE conditional
@@ -175,8 +176,18 @@ async function bookSeats(booking) {
     { _id: booking.showtimeId, $and: booking.seats.map((s) => seatFreeOrMine(s, booking.holder, now)) },
     { $set: set, $inc: { bookedCount: booking.seats.length } }
   );
-  if (r.matchedCount === 1) socket.seatsBooked(booking.showtimeId, booking.seats);
-  return r.matchedCount === 1;
+  if (r.matchedCount === 1) {
+    socket.seatsBooked(booking.showtimeId, booking.seats);
+    await broadcastCounts(booking.showtimeId, 'booking_confirmed');
+    return true;
+  }
+  // Idempotent: a confirmation resumed after a crash finds the seats already booked by
+  // this booking. That is success, and bookedCount must not be counted twice.
+  const alreadyMine = await Showtime.collection.countDocuments({
+    _id: booking.showtimeId,
+    $and: booking.seats.map((s) => ({ [`${path(s)}.state`]: 'booked', [`${path(s)}.bookingId`]: booking._id })),
+  });
+  return alreadyMine === 1;
 }
 
 /** Frees the seats of a confirmed booking (on cancellation). */
@@ -190,8 +201,22 @@ async function unbookSeats(booking) {
     },
     { $unset: unset, $inc: { bookedCount: -booking.seats.length } }
   );
-  if (r.modifiedCount) socket.seatsUnlocked(booking.showtimeId, booking.seats);
+  if (r.modifiedCount) {
+    socket.seatsUnlocked(booking.showtimeId, booking.seats);
+    await broadcastCounts(booking.showtimeId, 'booking_cancelled');
+  }
   return r.modifiedCount === 1;
+}
+
+/** Tells every client the showtime's new seat count, and admins that the figures changed. */
+async function broadcastCounts(showtimeId, reason) {
+  try {
+    const st = await Showtime.findById(showtimeId).select('totalSeats bookedCount');
+    socket.availability(st);
+    socket.adminStatsChanged(reason, showtimeId);
+  } catch (err) {
+    log.error({ err, showtime: String(showtimeId) }, 'seat count broadcast failed'); // never fail a booking over a notification
+  }
 }
 
 /** Seats of `seats` booked by `holder` (used by the reserve-seats check). */

@@ -3,7 +3,6 @@ import React from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@/lib/zodResolver";
-import { toast } from "sonner";
 import { Calendar, IndianRupee } from "lucide-react";
 import { format } from "date-fns";
 
@@ -35,10 +34,8 @@ import { cn } from "@/lib/utils";
 
 const movieSchema = z.object({
   title: z.string().min(1, "Title is required"),
-  genre: z.union([
-    z.string().min(1, "Genre is required"),
-    z.array(z.string()).min(1, "At least one genre is required")
-  ]),
+  /** Comma-separated, e.g. "Drama, Action" (the API splits it). */
+  genre: z.string().trim().min(1, "At least one genre is required"),
   duration: z.string().min(1, "Duration is required"),
   releaseDate: z.date({
     error: "Release date is required",
@@ -62,21 +59,6 @@ const MovieForm: React.FC<MovieFormProps> = ({
   onSubmit,
   isSubmitting = false,
 }) => {
-  // Process default values to handle genre as array or string
-  const processedDefaultValues = () => {
-    if (!defaultValues) return {};
-    
-    // If genre is an array, convert to string for the form
-    if (defaultValues.genre && Array.isArray(defaultValues.genre)) {
-      return {
-        ...defaultValues,
-        genre: defaultValues.genre[0] || ""
-      };
-    }
-    
-    return defaultValues;
-  };
-  
   const form = useForm<MovieFormData>({
     resolver: zodResolver(movieSchema),
     defaultValues: {
@@ -88,19 +70,12 @@ const MovieForm: React.FC<MovieFormProps> = ({
       description: "",
       status: "upcoming",
       price: "₹350",
-      ...processedDefaultValues(),
+      ...defaultValues,
     },
   });
 
-  const handleSubmit = async (data: MovieFormData) => {
-    try {
-      await onSubmit(data);
-      toast.success("Movie saved successfully!");
-    } catch (error) {
-      console.error("Error saving movie:", error);
-      toast.error("Failed to save movie");
-    }
-  };
+  // The page reports success or the server's error.
+  const handleSubmit = (data: MovieFormData) => onSubmit(data);
 
   return (
     <Form {...form}>
@@ -127,7 +102,7 @@ const MovieForm: React.FC<MovieFormProps> = ({
               <FormItem>
                 <FormLabel>Genre</FormLabel>
                 <FormControl>
-                  <Input placeholder="Movie genre" {...field} />
+                  <Input placeholder="Drama, Action" {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>

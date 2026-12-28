@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import {
   Card,
   CardContent,
@@ -8,17 +8,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  BarChart3,
   Calendar,
   Film,
   Ticket,
   TrendingUp,
-  Users,
-  PlayIcon
+  Users
 } from "lucide-react";
 import {
-  LineChart,
-  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -31,15 +27,11 @@ import {
   Cell,
 } from "recharts";
 import { adminDashboardAPI } from "@/utils/api";
-import { useToast } from "@/components/ui/use-toast";
+import { useDashboard } from "@/hooks/queries";
+import { qk } from "@/hooks/query-keys";
+import { useQueryClient } from "@tanstack/react-query";
 
 const Dashboard: React.FC = () => {
-  const { toast } = useToast();
-  const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState<any[]>([]);
-  const [revenueData, setRevenueData] = useState<any[]>([]);
-  const [genreData, setGenreData] = useState<any[]>([]);
-  const [topMovies, setTopMovies] = useState<any[]>([]);
 
   // Define colors for the pie chart
   const COLORS = ["#FF6B6B", "#4ECDC4", "#FFD166", "#F4A261", "#6B5B95", "#88D8B0"];
@@ -52,91 +44,28 @@ const Dashboard: React.FC = () => {
     'Users': Users
   };
 
-  // Function to fetch dashboard data
-  const fetchDashboardData = async () => {
-    try {
-      setLoading(true);
-      
-      // Fetch stats with error handling
-      try {
-        const statsData = await adminDashboardAPI.getStats();
-        if (statsData && statsData.stats) {
-          // Add icon to each stat based on title
-          const statsWithIcons = statsData.stats.map((stat: any) => ({
-            ...stat,
-            icon: iconMap[stat.title] || Users
-          }));
-          setStats(statsWithIcons);
-        } else {
-          console.error('Invalid stats data format');
-          setStats([]);
-        }
-      } catch (statsError) {
-        console.error('Error fetching stats:', statsError);
-        setStats([]);
-      }
-      
-      // Fetch revenue data with error handling
-      try {
-        const revenueResponse = await adminDashboardAPI.getRevenueData();
-        if (revenueResponse) {
-          setRevenueData(revenueResponse);
-        } else {
-          setRevenueData([]);
-        }
-      } catch (revenueError) {
-        console.error('Error fetching revenue data:', revenueError);
-        setRevenueData([]);
-      }
-      
-      // Fetch genre data with error handling
-      try {
-        const genreResponse = await adminDashboardAPI.getGenreData();
-        if (genreResponse) {
-          setGenreData(genreResponse);
-        } else {
-          setGenreData([]);
-        }
-      } catch (genreError) {
-        console.error('Error fetching genre data:', genreError);
-        setGenreData([]);
-      }
-      
-      // Fetch top movies with error handling
-      try {
-        const topMoviesResponse = await adminDashboardAPI.getTopMovies();
-        if (topMoviesResponse) {
-          setTopMovies(topMoviesResponse);
-        } else {
-          setTopMovies([]);
-        }
-      } catch (moviesError) {
-        console.error('Error fetching top movies:', moviesError);
-        setTopMovies([]);
-      }
-      
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error);
-      toast({
-        title: "Error",
-        description: "Failed to load dashboard data",
-        variant: "destructive",
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-  
-  // Use effect to fetch data on component mount
-  useEffect(() => {
-    fetchDashboardData();
-  }, [toast]);
+  // Four independent figures, loaded in parallel; one failing leaves the others shown.
+  // Bookings, cancellations and catalog changes refresh them live (LiveQuerySync).
+  const queryClient = useQueryClient();
+  const statsQuery = useDashboard('stats', adminDashboardAPI.getStats);
+  const revenueQuery = useDashboard('revenue', adminDashboardAPI.getRevenueData);
+  const genreQuery = useDashboard('genres', adminDashboardAPI.getGenreData);
+  const topMoviesQuery = useDashboard('top-movies', adminDashboardAPI.getTopMovies);
+  const loading = [statsQuery, revenueQuery, genreQuery, topMoviesQuery].some((q) => q.isPending);
+  const stats = (statsQuery.data?.stats ?? []).map((stat) => ({ ...stat, icon: iconMap[stat.title] || Users }));
+  const revenueData = revenueQuery.data ?? [];
+  const genreData = genreQuery.data ?? [];
+  const topMovies = topMoviesQuery.data ?? [];
 
   return (
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-white">Dashboard</h1>
         <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1.5 text-xs text-green-400 mr-3" title="Figures update automatically when bookings change">
+            <span className="h-2 w-2 rounded-full bg-green-400 animate-pulse" />
+            Live
+          </span>
           <Calendar className="h-4 w-4 text-gray-400" />
           <span className="text-sm text-gray-400">
             {new Date().toLocaleDateString("en-US", {
@@ -156,7 +85,7 @@ const Dashboard: React.FC = () => {
         <div className="flex flex-col items-center justify-center py-20">
           <div className="text-red-500 mb-4">Failed to load dashboard data</div>
           <button 
-            onClick={fetchDashboardData}
+            onClick={() => queryClient.invalidateQueries({ queryKey: qk.admin.all })}
             className="px-4 py-2 bg-filmflex-primary text-white rounded-md hover:bg-filmflex-primary/80 transition-colors"
           >
             Retry
@@ -173,7 +102,7 @@ const Dashboard: React.FC = () => {
                 <CardTitle className="text-lg font-medium text-white">
                   {stat.title}
                 </CardTitle>
-                <div className="p-2 rounded-md bg-filmflex-primary/20 text-filmflex-primary">
+                <div className="p-2 rounded-md bg-filmflex-primary/20 text-filmflex-primary-text">
                   <stat.icon className="h-5 w-5" />
                 </div>
               </div>
@@ -182,7 +111,7 @@ const Dashboard: React.FC = () => {
               <div className="text-2xl font-bold text-white">{stat.value}</div>
               <p
                 className={`text-xs ${
-                  stat.positive ? "text-green-500" : "text-red-500"
+                  stat.positive ? "text-green-400" : "text-red-500"
                 } flex items-center mt-1`}
               >
                 {stat.change}
@@ -262,6 +191,7 @@ const Dashboard: React.FC = () => {
                     {genreData.map((entry, index) => (
                       <Cell
                         key={`cell-${index}`}
+                        aria-label={`${entry.name}: ${entry.value} movies`}
                         fill={COLORS[index % COLORS.length]}
                       />
                     ))}
@@ -316,7 +246,7 @@ const Dashboard: React.FC = () => {
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-filmflex-primary font-medium">
+                  <div className="text-filmflex-primary-text font-medium">
                     {movie.revenue}
                   </div>
                   <div className="text-xs text-gray-400">Revenue</div>

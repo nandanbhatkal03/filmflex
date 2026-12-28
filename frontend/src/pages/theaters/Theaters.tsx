@@ -1,36 +1,15 @@
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MapPin, Search, Star, Theater, Loader2 } from "lucide-react";
+import { MapPin, Search, Star, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger
-} from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
-import { theatersAPI } from "@/utils/api";
-
-// Theater interface
-interface Theater {
-  _id: string;
-  name: string;
-  location: string;
-  imageUrl: string;
-  rating: number;
-  features: string[];
-  description: string;
-  distance: string;
-  screens: number;
-  totalSeats: number;
-  status: string;
-  amenities: string[];
-}
+import { useTheaters } from "@/hooks/queries";
+import type { Theater as TheaterData } from "@/types/api.generated";
 
 const TheaterCard: React.FC<{
-  theater: Theater;
+  theater: TheaterData;
   view: "grid" | "list";
 }> = ({ theater, view }) => {
   if (view === "grid") {
@@ -126,28 +105,11 @@ const TheaterCard: React.FC<{
 const Theaters: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [view, setView] = useState<"grid" | "list">("grid");
-  const [theaters, setTheaters] = useState<Theater[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  
-  // Fetch theaters from API
-  useEffect(() => {
-    const fetchTheaters = async () => {
-      try {
-        setLoading(true);
-        const data = await theatersAPI.getAll({ status: 'active' });
-        setTheaters(data);
-        setError("");
-      } catch (err) {
-        console.error("Error fetching theaters:", err);
-        setError("Failed to load theaters. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    fetchTheaters();
-  }, []);
+  // Theater changes arrive live (LiveQuerySync invalidates this query).
+  const theatersQuery = useTheaters({ status: 'active' });
+  const theaters = theatersQuery.data ?? [];
+  const loading = theatersQuery.isPending;
+  const error = theatersQuery.isError ? "Failed to load theaters. Please try again later." : "";
   
   // Filter theaters based on search query
   const filteredTheaters = theaters.filter(theater =>
@@ -163,7 +125,7 @@ const Theaters: React.FC = () => {
       
       <div className="flex flex-col md:flex-row justify-between gap-4 mb-8">
         <div className="relative w-full md:w-96">
-          <Search className="absolute left-3 top-2.5 h-5 w-5 text-gray-500" />
+          <Search className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
           <Input 
             placeholder="Search theaters by name, location, or features..."
             className="pl-10"
@@ -172,17 +134,27 @@ const Theaters: React.FC = () => {
           />
         </div>
         
-        <Tabs defaultValue="grid" className="w-[200px]" onValueChange={(v) => setView(v as "grid" | "list")}>
-          <TabsList>
-            <TabsTrigger value="grid">Grid</TabsTrigger>
-            <TabsTrigger value="list">List</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        {/* A layout switch, not tabs: there are no tab panels, so radix Tabs produced dangling aria-controls. */}
+        <div role="group" aria-label="Layout" className="inline-flex h-10 items-center rounded-md bg-muted p-1 text-muted-foreground">
+          {(["grid", "list"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => setView(v)}
+              className={`rounded-sm px-3 py-1.5 text-sm font-medium capitalize transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                view === v ? "bg-background text-foreground shadow-sm" : ""
+              }`}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
       </div>
       
       {loading ? (
         <div className="flex justify-center items-center py-20">
-          <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary" />
+          <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary-text" />
           <span className="ml-2 text-white">Loading theaters...</span>
         </div>
       ) : error ? (

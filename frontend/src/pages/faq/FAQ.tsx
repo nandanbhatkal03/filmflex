@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { 
   Accordion,
   AccordionContent,
@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 
 const FAQ: React.FC = () => {
-  const [activeCategory, setActiveCategory] = useState("general");
   
   // FAQ categories and questions
   const faqData = {
@@ -39,7 +38,7 @@ const FAQ: React.FC = () => {
       },
       {
         question: "How do I get a refund for my tickets?",
-        answer: "When you cancel at least 2 hours before showtime, the full amount, including the convenience fee, is refunded through Stripe to the card you paid with. Banks usually take 5-10 business days to show it. If a show is cancelled by the theater, every booking for it is refunded automatically."
+        answer: "When you cancel at least 2 hours before showtime, the full amount, including the convenience fee, is refunded through Stripe to the card you paid with. Banks usually take 5-10 working days to show it. If a show is cancelled by the theater, every booking for it is refunded automatically."
       }
     ],
     account: [
@@ -91,7 +90,7 @@ const FAQ: React.FC = () => {
       <h1 className="text-3xl font-bold text-white mb-2">Frequently Asked Questions</h1>
       <p className="text-gray-400 mb-6">Find answers to the most common questions about using FilmFlex.</p>
       
-      <Tabs defaultValue="general" onValueChange={setActiveCategory}>
+      <Tabs defaultValue="general">
         <TabsList className="grid grid-cols-2 md:grid-cols-5 mb-8">
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="booking" id="booking">Booking</TabsTrigger>
@@ -105,7 +104,7 @@ const FAQ: React.FC = () => {
             <Accordion type="single" collapsible className="bg-filmflex-dark/60 rounded-lg border border-white/10 px-6">
               {faqData[category as keyof typeof faqData].map((faq, index) => (
                 <AccordionItem key={index} value={`item-${index}`} className="border-b border-white/10 last:border-none">
-                  <AccordionTrigger className="text-white hover:text-filmflex-primary">{faq.question}</AccordionTrigger>
+                  <AccordionTrigger className="text-white hover:text-filmflex-primary-text">{faq.question}</AccordionTrigger>
                   <AccordionContent className="text-gray-300">
                     {faq.answer}
                   </AccordionContent>

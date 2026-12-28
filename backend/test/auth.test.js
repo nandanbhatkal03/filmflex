@@ -1,6 +1,6 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startTestServer, registerUser, createAdmin } = require('./helpers');
+const { startTestServer, registerUser, createAdmin, cookiesFrom, sessionFrom } = require('./helpers');
 const emailService = require('../src/services/emailService');
 
 describe('users and auth', () => {
@@ -16,8 +16,13 @@ describe('users and auth', () => {
     const res = await api().post('/api/users').send({ name: 'Eve', email: 'eve@example.com', password: 'secret123', role: 'admin' });
     assert.equal(res.status, 201);
     assert.equal(res.body.role, 'user');
-    assert.ok(res.body.token);
     assert.equal(res.body.password, undefined);
+    assert.equal(res.body.token, undefined, 'the session token is never in the body');
+    assert.match(res.body.csrfToken, /^[a-f0-9]{64}$/);
+    const setCookie = res.headers['set-cookie'].join('\n');
+    assert.match(setCookie, /ff_user=[^;]+;.*HttpOnly/i);
+    assert.match(setCookie, /ff_user=[^;]+;.*SameSite=Lax/i);
+    assert.match(setCookie, /ff_csrf=[a-f0-9]{64};.*HttpOnly/i);
   });
 
   it('rejects a duplicate email with 409 and bad input with 400', async () => {
@@ -31,7 +36,8 @@ describe('users and auth', () => {
   it('logs in with the right password only', async () => {
     const ok = await api().post('/api/users/login').send({ email: 'eve@example.com', password: 'secret123' });
     assert.equal(ok.status, 200);
-    assert.ok(ok.body.token);
+    assert.equal(ok.body.token, undefined);
+    assert.ok(cookiesFrom(ok).ff_user, 'login sets the session cookie');
     const wrong = await api().post('/api/users/login').send({ email: 'eve@example.com', password: 'wrongpass' });
     assert.equal(wrong.status, 401);
     const unknown = await api().post('/api/users/login').send({ email: 'ghost@example.com', password: 'secret123' });
@@ -45,7 +51,7 @@ describe('users and auth', () => {
     assert.equal(res.body.message, 'Invalid admin credentials');
     const admin = await createAdmin(api);
     assert.equal(admin.role, 'admin');
-    assert.ok(admin.token);
+    assert.ok(admin.token, 'admin login sets the ff_admin cookie');
   });
 
   it('gets and updates the profile, including an optional date of birth', async () => {
@@ -63,15 +69,17 @@ describe('users and auth', () => {
 
   it('changing the password logs out other sessions and returns a working new token', async () => {
     const u = await registerUser(api);
-    const otherSession = (await api().post('/api/users/login').send({ email: u.email, password: u.password })).body.token;
+    const otherSession = sessionFrom(await api().post('/api/users/login').send({ email: u.email, password: u.password }));
     const wrong = await api().put('/api/users/profile/password').set(u.auth).send({ currentPassword: 'nope', newPassword: 'newsecret1' });
     assert.equal(wrong.status, 400);
     const res = await api().put('/api/users/profile/password').set(u.auth).send({ currentPassword: u.password, newPassword: 'newsecret1' });
     assert.equal(res.status, 200);
-    assert.ok(res.body.token);
-    assert.equal((await api().get('/api/users/profile').set({ Authorization: `Bearer ${otherSession}` })).status, 401);
+    assert.equal(res.body.token, undefined);
+    const renewed = sessionFrom(res);
+    assert.notEqual(renewed.token, u.token);
+    assert.equal((await api().get('/api/users/profile').set(otherSession.auth)).status, 401);
     assert.equal((await api().get('/api/users/profile').set(u.auth)).status, 401);
-    assert.equal((await api().get('/api/users/profile').set({ Authorization: `Bearer ${res.body.token}` })).status, 200);
+    assert.equal((await api().get('/api/users/profile').set(renewed.auth)).status, 200);
     const login = await api().post('/api/users/login').send({ email: u.email, password: 'newsecret1' });
     assert.equal(login.status, 200);
   });
@@ -101,11 +109,70 @@ describe('users and auth', () => {
     assert.equal(again.status, 400, 'token is single use');
   });
 
-  it('rejects malformed and tampered tokens', async () => {
-    assert.equal((await api().get('/api/users/profile').set({ Authorization: 'Bearer garbage' })).status, 401);
+  it('rejects malformed and tampered session cookies', async () => {
+    assert.equal((await api().get('/api/users/profile').set({ Cookie: 'ff_user=garbage' })).status, 401);
     const u = await registerUser(api);
     const [h, p] = u.token.split('.');
     const forged = `${h}.${p}.invalidsignature`;
-    assert.equal((await api().get('/api/users/profile').set({ Authorization: `Bearer ${forged}` })).status, 401);
+    assert.equal((await api().get('/api/users/profile').set({ Cookie: `ff_user=${forged}` })).status, 401);
+  });
+
+  it('no longer accepts a bearer token', async () => {
+    const u = await registerUser(api);
+    assert.equal((await api().get('/api/users/profile').set({ Authorization: `Bearer ${u.token}` })).status, 401);
+  });
+
+  it('refuses a write with a session cookie but a missing or wrong CSRF token', async () => {
+    const u = await registerUser(api);
+    const body = { phone: '8888888888' };
+    const none = await api().put('/api/users/profile').set({ Cookie: `ff_user=${u.token}; ff_csrf=${u.csrf}` }).send(body);
+    assert.equal(none.status, 403);
+    const wrong = await api().put('/api/users/profile').set({ ...u.auth, 'X-CSRF-Token': 'f'.repeat(64) }).send(body);
+    assert.equal(wrong.status, 403);
+    const noCookie = await api().put('/api/users/profile').set({ Cookie: u.cookie, 'X-CSRF-Token': u.csrf }).send(body);
+    assert.equal(noCookie.status, 403, 'the header alone is not enough');
+    assert.equal((await api().get('/api/users/profile').set({ Cookie: u.cookie })).status, 200, 'reads need no CSRF token');
+    const ok = await api().put('/api/users/profile').set(u.auth).send(body);
+    assert.equal(ok.status, 200);
+  });
+
+  it('hands out a CSRF token to anonymous visitors', async () => {
+    const res = await api().get('/api/csrf');
+    assert.equal(res.status, 200);
+    assert.match(res.body.csrfToken, /^[a-f0-9]{64}$/);
+    assert.equal(cookiesFrom(res).ff_csrf, res.body.csrfToken);
+  });
+
+  it('restores the session from the cookie and logs out', async () => {
+    const u = await registerUser(api);
+    const s = await api().get('/api/users/session').set(u.auth);
+    assert.equal(s.status, 200);
+    assert.equal(s.body.email, u.email);
+    assert.equal(s.body.csrfToken, u.csrf);
+    assert.equal(s.headers['cache-control'], 'no-store', 'session answers are never cached');
+    assert.equal((await api().get('/api/users/session')).status, 401);
+    const out = await api().post('/api/users/logout').set(u.auth);
+    assert.equal(out.status, 200);
+    assert.match(out.headers['set-cookie'].join('\n'), /ff_user=;.*Expires=Thu, 01 Jan 1970/i);
+  });
+
+  it('keeps the customer and admin sessions apart', async () => {
+    const admin = await createAdmin(api);
+    const withoutScope = { Cookie: admin.auth.Cookie, 'X-CSRF-Token': admin.csrf };
+    assert.equal((await api().get('/api/admin/dashboard/stats').set(withoutScope)).status, 401, 'the admin cookie is only read with X-Auth-Scope: admin');
+    assert.equal((await api().get('/api/admin/dashboard/stats').set(admin.auth)).status, 200);
+    const u = await registerUser(api);
+    assert.equal((await api().get('/api/admin/dashboard/stats').set({ ...u.auth, 'X-Auth-Scope': 'admin' })).status, 401);
+    assert.equal((await api().get('/api/admin/dashboard/stats').set(u.auth)).status, 403);
+  });
+
+  it('rejects MongoDB operators in the body or query', async () => {
+    const login = await api().post('/api/users/login').send({ email: { $ne: null }, password: 'x' });
+    assert.equal(login.status, 400);
+    const nested = await api().post('/api/users/login').send({ email: 'a@b.co', password: { 'a.b': 1 } });
+    assert.equal(nested.status, 400);
+    // Express 5's simple query parser never nests (status[$ne] stays a flat key), so the risk is a top-level $ key.
+    const query = await api().get('/api/movies?$where=1');
+    assert.equal(query.status, 400);
   });
 });

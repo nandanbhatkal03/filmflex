@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import SeatGrid from "@/components/booking/SeatGrid";
-import { showtimesAPI, apiErrorMessage } from "@/utils/api";
+import { showtimesAPI, apiErrorMessage, apiErrorOf } from "@/utils/api";
+import { heldSeats } from "@/lib/booking-session";
+import { useShowtime } from "@/hooks/queries";
+import { statusOf } from "@/lib/query-client";
 import { calculateFees, CONVENIENCE_FEE_PERCENT } from "@/utils/pricing";
 import {
   Calendar,
@@ -14,82 +17,52 @@ import {
   Loader2
 } from "lucide-react";
 
-interface ShowtimeData {
-  _id: string;
-  movieId: {
-    _id: string;
-    title: string;
-    posterUrl: string;
-  };
-  theaterId: {
-    _id: string;
-    name: string;
-    location: string;
-  };
-  date: string;
-  time: string;
-  screen: string;
-  price: number;
-  totalSeats: number;
-  availableSeats: number;
-}
-
 const SeatSelection: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
-  const [showtime, setShowtime] = useState<ShowtimeData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [locking, setLocking] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [unavailableSeats, setUnavailableSeats] = useState<string[]>([]);
 
   const showtimeId = new URLSearchParams(location.search).get('showtimeId');
-
-  useEffect(() => {
-    const fetchShowtime = async () => {
-      if (!showtimeId) {
-        setError('No showtime selected. Please go back and select a showtime.');
-        setLoading(false);
-        return;
-      }
-      try {
-        setLoading(true);
-        setError(null);
-        setShowtime(await showtimesAPI.getById(showtimeId));
-      } catch (err: any) {
-        setError(err?.response?.status === 404 ? 'This showtime no longer exists.' : 'Failed to load showtime details. Please try again.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchShowtime();
-  }, [showtimeId]);
+  const showtimeQuery = useShowtime(showtimeId);
+  const showtime = showtimeQuery.data ?? null;
+  // Null when the movie or theater was deleted after the show was listed.
+  const movie = showtime?.movieId ?? null;
+  const theater = showtime?.theaterId ?? null;
+  const loading = Boolean(showtimeId) && showtimeQuery.isPending;
+  const error = !showtimeId
+    ? 'No showtime selected. Please go back and select a showtime.'
+    : showtimeQuery.isError
+      ? statusOf(showtimeQuery.error) === 404
+        ? 'This showtime no longer exists.'
+        : 'Failed to load showtime details. Please try again.'
+      : null;
 
   const lockSelectedSeats = async () => {
-    if (!showtimeId || !showtime || selectedSeats.length === 0) return;
+    if (!showtimeId || !showtime || !movie || !theater || selectedSeats.length === 0) return;
     try {
       setLocking(true);
       const response = await showtimesAPI.lockSeats(showtimeId, selectedSeats);
-      sessionStorage.setItem('bookingInfo', JSON.stringify({
+      heldSeats.save({
         showtimeId,
         seats: response.seats,
         lockedUntil: response.lockedUntil,
-        movieTitle: showtime.movieId.title,
-        theaterName: showtime.theaterId.name,
+        movieTitle: movie.title,
+        theaterName: theater.name,
         date: showtime.date,
         time: showtime.time,
         screen: showtime.screen,
-      }));
-      navigate(`/movies/${showtime.movieId._id}/checkout`);
-    } catch (err: any) {
-      const status = err?.response?.status;
-      const taken: string[] = err?.response?.data?.unavailableSeats || [];
+      });
+      navigate(`/movies/${movie._id}/checkout`);
+    } catch (err) {
+      const { status, body } = apiErrorOf(err);
+      const taken = body?.unavailableSeats ?? [];
       if (status === 409 && taken.length) {
         toast.error(`Seat${taken.length > 1 ? 's' : ''} ${taken.join(', ')} ${taken.length > 1 ? 'were' : 'was'} just taken. Please choose different seats.`);
         setUnavailableSeats(taken);
-      } else if (!err?.response) {
+      } else if (status === undefined) {
         toast.error('Network error. Please check your connection and try again.');
       } else {
         toast.error(apiErrorMessage(err, 'Failed to hold your seats. Please try again.'));
@@ -106,16 +79,16 @@ const SeatSelection: React.FC = () => {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh]">
-        <Loader2 className="h-12 w-12 animate-spin text-filmflex-primary mb-4" />
+        <Loader2 className="h-12 w-12 animate-spin text-filmflex-primary-text mb-4" />
         <p className="text-gray-400">Loading showtime details...</p>
       </div>
     );
   }
 
-  if (error || !showtime) {
+  if (error || !showtime || !movie || !theater) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh]">
-        <p className="text-red-500 mb-4">{error || 'Showtime not found'}</p>
+        <p className="text-red-500 mb-4">{error || 'This showtime is no longer available.'}</p>
         <Button onClick={() => navigate(-1)} className="bg-filmflex-primary hover:bg-filmflex-primary/90">
           Go Back
         </Button>
@@ -128,22 +101,22 @@ const SeatSelection: React.FC = () => {
       {/* Movie Info Bar */}
       <section className="p-4 border border-white/10 rounded-lg bg-filmflex-dark flex flex-col md:flex-row items-center gap-6">
         <div className="w-24 h-36 rounded overflow-hidden shrink-0">
-          <img src={showtime.movieId.posterUrl} alt={showtime.movieId.title} className="w-full h-full object-cover" />
+          <img src={movie.posterUrl} alt={movie.title} className="w-full h-full object-cover" />
         </div>
         <div className="flex-1">
-          <h1 className="text-xl font-bold text-white mb-2">{showtime.movieId.title}</h1>
-          <p className="text-gray-400 mb-4">{showtime.theaterId.name} · Screen {showtime.screen}</p>
+          <h1 className="text-xl font-bold text-white mb-2">{movie.title}</h1>
+          <p className="text-gray-400 mb-4">{theater.name} · Screen {showtime.screen}</p>
           <div className="flex flex-wrap gap-4 text-sm">
             <div className="flex items-center">
-              <Calendar className="h-4 w-4 mr-2 text-filmflex-primary" />
+              <Calendar className="h-4 w-4 mr-2 text-filmflex-primary-text" />
               <span>{new Date(`${showtime.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
             </div>
             <div className="flex items-center">
-              <Clock className="h-4 w-4 mr-2 text-filmflex-primary" />
+              <Clock className="h-4 w-4 mr-2 text-filmflex-primary-text" />
               <span>{showtime.time}</span>
             </div>
             <div className="flex items-center">
-              <Users className="h-4 w-4 mr-2 text-filmflex-primary" />
+              <Users className="h-4 w-4 mr-2 text-filmflex-primary-text" />
               <span>{selectedSeats.length} Tickets</span>
             </div>
           </div>
@@ -170,7 +143,7 @@ const SeatSelection: React.FC = () => {
               <div className="flex justify-between items-center">
                 <div>
                   <p className="text-gray-300">Tickets × {selectedSeats.length}</p>
-                  <p className="text-xs text-gray-500">Seats: {selectedSeats.join(", ")}</p>
+                  <p className="text-xs text-gray-400">Seats: {selectedSeats.join(", ")}</p>
                 </div>
                 <p className="text-white flex items-center">
                   <IndianRupee className="h-4 w-4 mr-1" />
@@ -192,7 +165,7 @@ const SeatSelection: React.FC = () => {
                     {total.toLocaleString('en-IN')}
                   </p>
                 </div>
-                <p className="text-xs text-gray-500 mt-1">Promo codes are applied at checkout. Seats are held for 5 minutes once you continue.</p>
+                <p className="text-xs text-gray-400 mt-1">Promo codes are applied at checkout. Seats are held for 5 minutes once you continue.</p>
               </div>
             </div>
             <Button

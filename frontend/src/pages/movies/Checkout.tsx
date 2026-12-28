@@ -1,7 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useProfile } from '@/hooks/queries';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { bookingsAPI, profileAPI, showtimesAPI, apiErrorMessage } from '@/utils/api';
+import { bookingsAPI, showtimesAPI, apiErrorMessage } from '@/utils/api';
+import { heldSeats, pendingCheckout, type HeldSeats } from '@/lib/booking-session';
 import {
   CreditCard,
   Loader2,
@@ -20,39 +23,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 
-interface BookingInfo {
-  showtimeId: string;
-  seats: string[];
-  lockedUntil: string;
-  movieTitle: string;
-  theaterName: string;
-  date: string;
-  time: string;
-  screen: string;
-}
-
-interface Quote {
-  ticketPrice: number;
-  seatCount: number;
-  subtotal: number;
-  convenienceFeePercent: number;
-  convenienceFee: number;
-  discount: number;
-  promoCode: string | null;
-  promoTitle: string | null;
-  promoNote: string | null;
-  totalAmount: number;
-}
-
-const readBookingInfo = (): BookingInfo | null => {
-  try {
-    const info = JSON.parse(sessionStorage.getItem('bookingInfo') || 'null');
-    return info?.showtimeId && info?.seats?.length ? info : null;
-  } catch {
-    return null;
-  }
-};
-
 const readAppliedOffer = (): string => {
   try {
     return JSON.parse(localStorage.getItem('appliedOffer') || 'null')?.code || '';
@@ -69,10 +39,8 @@ const formatCountdown = (ms: number) => {
 const Checkout = () => {
   const navigate = useNavigate();
   const { id: movieId } = useParams();
-  const [info] = useState<BookingInfo | null>(readBookingInfo);
+  const [info] = useState<HeldSeats | null>(heldSeats.read);
   const [customer, setCustomer] = useState({ name: '', email: '', phone: '' });
-  const [quote, setQuote] = useState<Quote | null>(null);
-  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [promoInput, setPromoInput] = useState('');
   const [promoCode, setPromoCode] = useState<string>(readAppliedOffer);
   const [promoError, setPromoError] = useState<string | null>(null);
@@ -86,41 +54,31 @@ const Checkout = () => {
     return () => clearInterval(t);
   }, [info]);
 
-  // Prefill customer details from the profile
+  // Prefill customer details from the profile (fields the customer already typed win).
+  const profile = useProfile().data;
   useEffect(() => {
-    profileAPI.getProfile()
-      .then((p) => setCustomer((c) => ({ name: c.name || p.name || '', email: c.email || p.email || '', phone: c.phone || p.phone || '' })))
-      .catch(() => {});
-  }, []);
+    if (!profile) return;
+    setCustomer((c) => ({ name: c.name || profile.name || '', email: c.email || profile.email || '', phone: c.phone || profile.phone || '' }));
+  }, [profile]);
 
-  // Price breakdown from the server (the same calculation the booking will use)
-  const loadQuote = useCallback(async (code: string) => {
-    if (!info) return;
-    try {
-      const q = await bookingsAPI.getQuote({ showtimeId: info.showtimeId, seats: info.seats, promoCode: code || null });
-      setQuote(q);
-      setQuoteError(null);
-      setPromoError(null);
-    } catch (err: any) {
-      if (code) {
-        // The code was rejected: show why, and fall back to the price without it.
-        setPromoError(apiErrorMessage(err, 'This promo code cannot be applied.'));
-        setPromoCode('');
-        localStorage.removeItem('appliedOffer');
-        try {
-          setQuote(await bookingsAPI.getQuote({ showtimeId: info.showtimeId, seats: info.seats }));
-        } catch (e: any) {
-          setQuoteError(apiErrorMessage(e, 'Could not calculate the price.'));
-        }
-      } else {
-        setQuoteError(apiErrorMessage(err, 'Could not calculate the price.'));
-      }
+  // Price breakdown from the server (the same calculation the booking will use).
+  const quoteQuery = useQuery({
+    queryKey: ['quote', info?.showtimeId, info?.seats, promoCode],
+    queryFn: () => bookingsAPI.getQuote({ showtimeId: info!.showtimeId, seats: info!.seats, promoCode: promoCode || null }),
+    enabled: Boolean(info),
+    retry: false,
+    placeholderData: keepPreviousData, // keep the breakdown on screen while a code is checked
+  });
+  const quote = quoteQuery.data ?? null;
+  // A rejected promo code: say why, and fall back to the price without it (the query re-runs).
+  useEffect(() => {
+    if (quoteQuery.isError && promoCode) {
+      setPromoError(apiErrorMessage(quoteQuery.error, 'This promo code cannot be applied.'));
+      setPromoCode('');
+      localStorage.removeItem('appliedOffer');
     }
-  }, [info]);
-
-  useEffect(() => {
-    loadQuote(promoCode);
-  }, [promoCode, loadQuote]);
+  }, [quoteQuery.isError, quoteQuery.error, promoCode]);
+  const quoteError = quoteQuery.isError && !promoCode ? apiErrorMessage(quoteQuery.error, 'Could not calculate the price.') : null;
 
   const applyPromo = () => {
     const code = promoInput.trim().toUpperCase();
@@ -143,7 +101,7 @@ const Checkout = () => {
       } catch {
         /* the hold expires on its own */
       }
-      sessionStorage.removeItem('bookingInfo');
+      heldSeats.clear();
     }
     navigate(-1);
   };
@@ -168,14 +126,14 @@ const Checkout = () => {
       });
       const checkout = await bookingsAPI.createCheckoutSession(pending.bookingId);
       // Remembered for the return page (/booking/return), which waits for the webhook.
-      sessionStorage.setItem('pendingCheckout', JSON.stringify({
+      pendingCheckout.save({
         bookingId: pending.bookingId,
         movieId,
         movieTitle: info.movieTitle,
         holdExpiresAt: checkout.holdExpiresAt,
-      }));
+      });
       window.location.assign(checkout.url); // Stripe's hosted payment page
-    } catch (err: any) {
+    } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not start the payment.'));
       setIsProcessing(false);
     }
@@ -202,7 +160,7 @@ const Checkout = () => {
     <div className="container mx-auto py-8 px-4">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
         <h1 className="text-3xl font-bold text-white">Checkout</h1>
-        <div className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm ${expired ? 'bg-red-500/20 text-red-400' : 'bg-filmflex-primary/15 text-filmflex-primary'}`}>
+        <div className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm ${expired ? 'bg-red-500/20 text-red-400' : 'bg-filmflex-primary/15 text-filmflex-primary-text'}`}>
           <Timer className="h-4 w-4" />
           {expired ? 'Seat hold expired' : `Seats held for ${formatCountdown(remaining)}`}
         </div>
@@ -243,7 +201,7 @@ const Checkout = () => {
           <div className="bg-filmflex-dark rounded-lg p-6 border border-white/10">
             <h2 className="text-xl font-bold text-white mb-2">Payment</h2>
             <div className="flex items-center gap-3 p-3 rounded-lg border border-filmflex-primary/40">
-              <CreditCard className="h-5 w-5 text-filmflex-primary" />
+              <CreditCard className="h-5 w-5 text-filmflex-primary-text" />
               <div>
                 <p className="text-white">Card payment with Stripe</p>
                 <p className="text-sm text-gray-400">
@@ -280,11 +238,11 @@ const Checkout = () => {
         <div className="bg-filmflex-dark rounded-lg p-6 border border-white/10 h-fit lg:sticky lg:top-24">
           <h2 className="text-xl font-bold text-white mb-4">Order Summary</h2>
           <div className="space-y-3 text-sm">
-            <p className="flex items-center text-white font-medium"><Ticket className="h-4 w-4 mr-2 text-filmflex-primary" />{info.movieTitle}</p>
-            <p className="flex items-center text-gray-300"><MapPin className="h-4 w-4 mr-2 text-filmflex-primary" />{info.theaterName} · Screen {info.screen}</p>
-            <p className="flex items-center text-gray-300"><Calendar className="h-4 w-4 mr-2 text-filmflex-primary" />{new Date(`${info.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</p>
-            <p className="flex items-center text-gray-300"><Clock className="h-4 w-4 mr-2 text-filmflex-primary" />{info.time}</p>
-            <p className="flex items-center text-gray-300"><Users className="h-4 w-4 mr-2 text-filmflex-primary" />Seats: {info.seats.join(', ')}</p>
+            <p className="flex items-center text-white font-medium"><Ticket className="h-4 w-4 mr-2 text-filmflex-primary-text" />{info.movieTitle}</p>
+            <p className="flex items-center text-gray-300"><MapPin className="h-4 w-4 mr-2 text-filmflex-primary-text" />{info.theaterName} · Screen {info.screen}</p>
+            <p className="flex items-center text-gray-300"><Calendar className="h-4 w-4 mr-2 text-filmflex-primary-text" />{new Date(`${info.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</p>
+            <p className="flex items-center text-gray-300"><Clock className="h-4 w-4 mr-2 text-filmflex-primary-text" />{info.time}</p>
+            <p className="flex items-center text-gray-300"><Users className="h-4 w-4 mr-2 text-filmflex-primary-text" />Seats: {info.seats.join(', ')}</p>
           </div>
 
           <Separator className="my-4 bg-white/10" />
@@ -292,7 +250,7 @@ const Checkout = () => {
           {quoteError ? (
             <p className="text-sm text-red-400">{quoteError}</p>
           ) : !quote ? (
-            <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin text-filmflex-primary" /></div>
+            <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin text-filmflex-primary-text" /></div>
           ) : (
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
@@ -312,7 +270,7 @@ const Checkout = () => {
               <Separator className="my-2 bg-white/10" />
               <div className="flex justify-between text-base font-semibold">
                 <span className="text-white">Total</span>
-                <span className="text-filmflex-primary flex items-center"><IndianRupee className="h-4 w-4" />{quote.totalAmount.toLocaleString('en-IN')}</span>
+                <span className="text-filmflex-primary-text flex items-center"><IndianRupee className="h-4 w-4" />{quote.totalAmount.toLocaleString('en-IN')}</span>
               </div>
             </div>
           )}

@@ -1,6 +1,6 @@
 
-import React, { useState, useEffect } from "react";
-import { Link, useParams, useNavigate } from "react-router-dom";
+import React, { useEffect } from "react";
+import { Link, useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   CheckCircle,
@@ -13,73 +13,19 @@ import {
   Loader,
   AlertCircle
 } from "lucide-react";
-import { bookingsAPI } from "@/utils/api";
+import { useBookingByCode } from "@/hooks/queries";
 import { format } from "date-fns";
 import { toast } from "sonner";
 
-interface BookingData {
-  _id: string;
-  confirmationCode: string;
-  seats: string[];
-  totalAmount: number;
-  subtotal: number;
-  convenienceFee: number;
-  discount: number;
-  promoCode?: string | null;
-  refund?: { status?: string };
-  status: string;
-  customerName: string;
-  customerEmail: string;
-  customerPhone: string;
-  movieId: {
-    _id: string;
-    title: string;
-    posterUrl: string;
-  };
-  theaterId: {
-    _id: string;
-    name: string;
-    location: string;
-  };
-  showtimeId: {
-    _id: string;
-    date: string;
-    time: string;
-    screen: string;
-  };
-  createdAt: string;
-}
-
 const Confirmation: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [booking, setBooking] = useState<BookingData | null>(null);
-  
+  const bookingQuery = useBookingByCode(id);
+  const booking = bookingQuery.data ?? null;
+  const loading = Boolean(id) && bookingQuery.isPending;
+  const error = !id ? "Booking ID is missing" : bookingQuery.isError ? "Failed to load booking details. Please try again." : null;
+
   useEffect(() => {
-    // Scroll to top
     window.scrollTo(0, 0);
-    
-    const fetchBooking = async () => {
-      try {
-        setLoading(true);
-        if (!id) {
-          setError("Booking ID is missing");
-          return;
-        }
-        
-        const data = await bookingsAPI.getBookingByConfirmationCode(id);
-        setBooking(data);
-      } catch (error) {
-        console.error("Error fetching booking:", error);
-        setError("Failed to load booking details. Please try again.");
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    fetchBooking();
   }, [id]);
   
   // Generate QR code URL with booking confirmation code
@@ -91,7 +37,7 @@ const Confirmation: React.FC = () => {
   const formatDate = (dateString: string) => {
     try {
       return format(new Date(dateString), 'MMM dd, yyyy');
-    } catch (error) {
+    } catch {
       return dateString;
     }
   };
@@ -100,7 +46,7 @@ const Confirmation: React.FC = () => {
     return (
       <div className="flex justify-center items-center min-h-screen">
         <div className="flex flex-col items-center">
-          <Loader className="h-8 w-8 animate-spin text-filmflex-primary mb-4" />
+          <Loader className="h-8 w-8 animate-spin text-filmflex-primary-text mb-4" />
           <p className="text-gray-400">Loading booking details...</p>
         </div>
       </div>
@@ -110,7 +56,7 @@ const Confirmation: React.FC = () => {
   if (error || !booking) {
     return (
       <div className="max-w-2xl mx-auto p-8 text-center">
-        <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/20 text-red-500">
+        <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/20 text-red-300">
           <AlertCircle className="h-8 w-8" />
         </div>
         <h1 className="text-2xl font-bold text-white mb-2">Booking Not Found</h1>
@@ -125,12 +71,16 @@ const Confirmation: React.FC = () => {
   }
 
   const isConfirmed = booking.status === 'confirmed';
+  // The movie, show or theater can be missing if an admin deleted it after the booking.
+  const movieTitle = booking.movieId?.title ?? 'Movie';
+  const show = booking.showtimeId;
+  const theater = booking.theaterId;
 
   const shareBooking = async () => {
-    const text = `My FlimFlex booking: ${booking.movieId.title}, ${formatDate(booking.showtimeId.date)} at ${booking.showtimeId.time} (${booking.confirmationCode})`;
+    const text = `My FilmFlex booking: ${movieTitle}${show ? `, ${formatDate(show.date)} at ${show.time}` : ''} (${booking.confirmationCode})`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: 'FlimFlex booking', text });
+        await navigator.share({ title: 'FilmFlex booking', text });
       } else {
         await navigator.clipboard.writeText(text);
         toast.success('Booking details copied to the clipboard');
@@ -145,7 +95,7 @@ const Confirmation: React.FC = () => {
       <div className="p-8 text-center">
         {isConfirmed ? (
           <>
-            <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-filmflex-primary/20 text-filmflex-primary">
+            <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-filmflex-primary/20 text-filmflex-primary-text">
               <CheckCircle className="h-8 w-8" />
             </div>
             <h1 className="text-3xl font-bold text-white mb-2">Booking Confirmed!</h1>
@@ -163,7 +113,7 @@ const Confirmation: React.FC = () => {
           </>
         ) : (
           <>
-            <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/20 text-red-500">
+            <div className="mb-4 inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/20 text-red-300">
               <AlertCircle className="h-8 w-8" />
             </div>
             <h1 className="text-3xl font-bold text-white mb-2">
@@ -171,7 +121,7 @@ const Confirmation: React.FC = () => {
             </h1>
             <p className="text-gray-400 mb-8">
               {booking.status === 'cancelled'
-                ? 'This booking was cancelled. If you paid, a full refund has been requested and usually arrives in 5-7 working days.'
+                ? 'This booking was cancelled. If you paid, a full refund has been requested and usually arrives in 5-10 working days.'
                 : 'This booking is not active.'}
             </p>
           </>
@@ -181,7 +131,7 @@ const Confirmation: React.FC = () => {
       <div className="bg-filmflex-dark rounded-lg border border-white/10 overflow-hidden mb-8">
         <div className="p-6 border-b border-white/10">
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-bold text-white">{booking.movieId.title}</h2>
+            <h2 className="text-lg font-bold text-white">{movieTitle}</h2>
             <span className="text-sm text-gray-400">Booking ID: {booking.confirmationCode}</span>
           </div>
         </div>
@@ -191,24 +141,24 @@ const Confirmation: React.FC = () => {
             <div>
               <p className="text-sm text-gray-400">Date & Time</p>
               <p className="flex items-center text-white">
-                <Calendar className="h-4 w-4 mr-2 text-filmflex-primary" />
-                {formatDate(booking.showtimeId.date)}
+                <Calendar className="h-4 w-4 mr-2 text-filmflex-primary-text" />
+                {show ? formatDate(show.date) : 'Date unavailable'}
                 <span className="mx-2">•</span>
-                <Clock className="h-4 w-4 mr-2 text-filmflex-primary" />
-                {booking.showtimeId.time}
+                <Clock className="h-4 w-4 mr-2 text-filmflex-primary-text" />
+                {show?.time}
               </p>
             </div>
             
             <div>
               <p className="text-sm text-gray-400">Theater</p>
               <p className="flex items-start text-white">
-                <MapPin className="h-4 w-4 mr-2 text-filmflex-primary mt-0.5" />
+                <MapPin className="h-4 w-4 mr-2 text-filmflex-primary-text mt-0.5" />
                 <span>
-                  <span className="font-medium">{booking.theaterId.name}</span>
+                  <span className="font-medium">{theater?.name ?? 'Theater unavailable'}</span>
                   <br />
-                  <span className="text-sm text-gray-400">{booking.theaterId.location}</span>
+                  <span className="text-sm text-gray-400">{theater?.location}</span>
                   <br />
-                  <span className="text-sm">Screen {booking.showtimeId.screen}</span>
+                  <span className="text-sm">Screen {show?.screen ?? '-'}</span>
                 </span>
               </p>
             </div>
@@ -219,7 +169,7 @@ const Confirmation: React.FC = () => {
                 {booking.seats.map((seat) => (
                   <span 
                     key={seat}
-                    className="inline-block px-3 py-1 rounded-full bg-filmflex-primary/20 text-filmflex-primary text-sm"
+                    className="inline-block px-3 py-1 rounded-full bg-filmflex-primary/20 text-filmflex-primary-text text-sm"
                   >
                     {seat}
                   </span>
@@ -235,7 +185,7 @@ const Confirmation: React.FC = () => {
               alt="QR Code" 
               className="w-32 h-32 mb-2"
             />
-            <p className="text-xs text-gray-500">{booking.confirmationCode}</p>
+            <p className="text-xs text-gray-400">{booking.confirmationCode}</p>
           </div>
         </div>
         
@@ -256,7 +206,7 @@ const Confirmation: React.FC = () => {
           )}
           <div className="flex items-center justify-between pt-2">
             <span className="text-gray-300">{isConfirmed ? 'Total Amount Paid' : 'Total Amount'}</span>
-            <span className="text-lg font-bold text-filmflex-primary flex items-center">
+            <span className="text-lg font-bold text-filmflex-primary-text flex items-center">
               <IndianRupee className="h-4 w-4 mr-1" />
               {booking.totalAmount.toLocaleString('en-IN')}
             </span>

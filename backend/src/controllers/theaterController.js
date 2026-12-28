@@ -1,10 +1,12 @@
 const Theater = require('../models/Theater');
+const { sendPage } = require('../utils/paginate');
 const Showtime = require('../models/Showtime');
 const Booking = require('../models/Booking');
 const ApiError = require('../utils/ApiError');
 const { escapeRegex } = require('../utils/format');
 const { localDateString } = require('../utils/time');
 const { groupByMovie } = require('./showtimeController');
+const socket = require('../services/socketService');
 
 async function listTheaters(req, res) {
   const q = req.validQuery;
@@ -14,7 +16,7 @@ async function listTheaters(req, res) {
     const rx = { $regex: escapeRegex(q.search), $options: 'i' };
     filter.$or = [{ name: rx }, { location: rx }];
   }
-  res.json(await Theater.find(filter).sort({ name: 1 }));
+  await sendPage(req, res, { model: Theater, filter, query: Theater.find(filter).sort({ name: 1, _id: 1 }), defaultLimit: 100, maxLimit: 100 });
 }
 
 async function getTheater(req, res) {
@@ -27,14 +29,16 @@ async function theaterShowtimes(req, res) {
   const theater = await Theater.findById(req.params.id);
   if (!theater) throw ApiError.notFound('Theater not found');
   const date = req.validQuery.date || localDateString();
-  const showtimes = await Showtime.find({ theaterId: theater._id, date, status: { $ne: 'cancelled' } })
+  const showtimes = await Showtime.find({ theaterId: theater._id, date, status: { $ne: 'cancelled' }, startsAt: { $gt: new Date() } })
     .sort({ startsAt: 1 })
     .populate('movieId', 'title posterUrl duration durationMinutes genre rating');
   res.json(groupByMovie(showtimes));
 }
 
 async function createTheater(req, res) {
-  res.status(201).json(await Theater.create(req.body));
+  const theater = await Theater.create(req.body);
+  socket.catalogChanged('theater', 'created', theater._id);
+  res.status(201).json(theater);
 }
 
 async function updateTheater(req, res) {
@@ -51,6 +55,7 @@ async function updateTheater(req, res) {
   }
   theater.set(req.body);
   await theater.save();
+  socket.catalogChanged('theater', 'updated', theater._id);
   res.json(theater);
 }
 
@@ -63,6 +68,7 @@ async function deleteTheater(req, res) {
   }
   await Showtime.deleteMany({ theaterId: theater._id });
   await theater.deleteOne();
+  socket.catalogChanged('theater', 'deleted', theater._id);
   res.json({ message: 'Theater deleted', _id: theater._id });
 }
 

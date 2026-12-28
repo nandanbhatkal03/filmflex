@@ -16,15 +16,25 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Settings as SettingsIcon, IndianRupee, AlertTriangle, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { adminSettingsAPI } from "@/utils/api";
+import { adminSettingsAPI, apiErrorMessage } from "@/utils/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAdminSettings } from "@/hooks/queries";
+import { qk } from "@/hooks/query-keys";
+import { statusOf } from "@/lib/query-client";
 import { CONVENIENCE_FEE_PERCENT } from "@/utils/pricing";
 
 const Settings: React.FC = () => {
   const { toast } = useToast();
   
   // Loading and error states
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string>("");
+  const queryClient = useQueryClient();
+  const settingsQuery = useAdminSettings();
+  const isLoading = settingsQuery.isPending;
+  const error = settingsQuery.isError
+    ? statusOf(settingsQuery.error) === 401
+      ? "You are not authorized to access settings. Please log in as an admin."
+      : "Failed to load settings. Please try again."
+    : "";
   
   // Site Settings
   const [siteName, setSiteName] = useState("FilmFlex");
@@ -64,92 +74,28 @@ const Settings: React.FC = () => {
     convenienceFeePercent: CONVENIENCE_FEE_PERCENT
   });
   
-  // Fetch settings from the backend
+  // Fill the form from the server's settings: on load, and when they really change
+  // (after a reset). Structural sharing keeps the same object on identical refetches,
+  // so a background refresh does not wipe unsaved edits.
+  const serverSettings = settingsQuery.data;
   useEffect(() => {
-    const fetchSettings = async () => {
-      try {
-        setIsLoading(true);
-        
-        // Check if admin token exists
-        const adminToken = localStorage.getItem('adminToken');
-        if (!adminToken) {
-          setError("You must be logged in as an admin to access settings.");
-          toast({
-            title: "Authentication required",
-            description: "Please log in as an admin to access settings.",
-            variant: "destructive"
-          });
-          return;
-        }
-        
-        const data = await adminSettingsAPI.getAll();
-        
-        // Update state with fetched settings
-        if (data) {
-          // General settings
-          setSiteName(data.siteName || "FilmFlex");
-          setSiteDescription(data.siteDescription || "Your premier movie ticket booking service");
-          setContactEmail(data.contactEmail || "contact@filmflex.com");
-          setSupportPhone(data.supportPhone || "+1 (555) 123-4567");
-          
-          // Feature toggles
-          if (data.featureToggles) {
-            setFeatureToggles({
-              ...featureToggles,
-              ...data.featureToggles
-            });
-          }
-          
-          // Notification settings
-          if (data.notificationSettings) {
-            setNotificationSettings({
-              ...notificationSettings,
-              ...data.notificationSettings
-            });
-          }
-          
-          // Email settings
-          if (data.emailSettings) {
-            setEmailSettings({
-              ...emailSettings,
-              ...data.emailSettings
-            });
-          }
-          
-          // Payment settings
-          if (data.paymentSettings) {
-            setPaymentSettings({
-              ...paymentSettings,
-              ...data.paymentSettings
-            });
-          }
-          
-          setError("");
-        }
-      } catch (err: any) {
-        console.error("Error fetching settings:", err);
-        if (err?.response?.status === 401) {
-          setError("You are not authorized to access settings. Please log in as an admin.");
-          toast({
-            title: "Authentication failed",
-            description: "You are not authorized to access settings.",
-            variant: "destructive"
-          });
-        } else {
-          setError("Failed to load settings. Please try again.");
-          toast({
-            title: "Failed to load settings",
-            description: "There was an error loading the settings. Please try again.",
-            variant: "destructive"
-          });
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    };
+    const data = serverSettings;
+    if (!data) return;
+    setSiteName(data.siteName || "FilmFlex");
+    setSiteDescription(data.siteDescription || "Your premier movie ticket booking service");
+    setContactEmail(data.contactEmail || "contact@filmflex.com");
+    setSupportPhone(data.supportPhone || "+1 (555) 123-4567");
+    if (data.featureToggles) setFeatureToggles((prev) => ({ ...prev, ...data.featureToggles }));
+    if (data.notificationSettings) setNotificationSettings((prev) => ({ ...prev, ...data.notificationSettings }));
+    if (data.emailSettings) setEmailSettings((prev) => ({ ...prev, ...data.emailSettings }));
+    if (data.paymentSettings) setPaymentSettings((prev) => ({ ...prev, ...data.paymentSettings }));
+  }, [serverSettings]);
 
-    fetchSettings();
-  }, []);
+  useEffect(() => {
+    if (settingsQuery.isError) {
+      toast({ title: "Failed to load settings", description: "There was an error loading the settings. Please try again.", variant: "destructive" });
+    }
+  }, [settingsQuery.isError, toast]);
   
   // Handle feature toggle changes
   const handleFeatureToggle = (feature: keyof typeof featureToggles) => {
@@ -186,15 +132,16 @@ const Settings: React.FC = () => {
         });
       }
       
+      await queryClient.invalidateQueries({ queryKey: qk.admin.settings });
       toast({
         title: `${section} settings saved`,
         description: "Your changes have been applied successfully",
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error(`Error saving ${section} settings:`, err);
       toast({
         title: `Failed to save ${section} settings`,
-        description: err?.response?.data?.message || "An error occurred while saving settings",
+        description: apiErrorMessage(err, "An error occurred while saving settings"),
         variant: "destructive"
       });
     }
@@ -204,32 +151,19 @@ const Settings: React.FC = () => {
     try {
       if (confirm("Are you sure you want to reset all settings to default values? This action cannot be undone.")) {
         await adminSettingsAPI.resetSettings();
-        
-        // Refresh settings from the backend
-        const data = await adminSettingsAPI.getAll();
-        
-        // Update state with default settings
-        if (data) {
-          setSiteName(data.siteName);
-          setSiteDescription(data.siteDescription);
-          setContactEmail(data.contactEmail);
-          setSupportPhone(data.supportPhone);
-          setFeatureToggles(data.featureToggles);
-          setNotificationSettings(data.notificationSettings);
-          setEmailSettings(data.emailSettings);
-          setPaymentSettings(data.paymentSettings);
-        }
+        // Refetch; the effect above puts the defaults into the form.
+        await queryClient.invalidateQueries({ queryKey: qk.admin.settings });
         
         toast({
           title: "Settings reset",
           description: "All settings have been reset to their default values",
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error("Error resetting settings:", err);
       toast({
         title: "Failed to reset settings",
-        description: err?.response?.data?.message || "An error occurred while resetting settings",
+        description: apiErrorMessage(err, "An error occurred while resetting settings"),
         variant: "destructive"
       });
     }
@@ -239,7 +173,7 @@ const Settings: React.FC = () => {
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <div className="flex items-center">
-          <SettingsIcon className="h-6 w-6 mr-2 text-filmflex-primary" />
+          <SettingsIcon className="h-6 w-6 mr-2 text-filmflex-primary-text" />
           <h1 className="text-2xl font-bold text-white">System Settings</h1>
         </div>
         <Button 
@@ -262,7 +196,7 @@ const Settings: React.FC = () => {
       
       {isLoading ? (
         <div className="flex justify-center items-center py-20">
-          <Loader2 className="h-8 w-8 animate-spin text-filmflex-primary" />
+          <Loader2 className="h-8 w-8 animate-spin text-filmflex-primary-text" />
           <span className="ml-3 text-lg">Loading settings...</span>
         </div>
       ) : (

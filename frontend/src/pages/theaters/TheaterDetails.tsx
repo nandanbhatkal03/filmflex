@@ -22,61 +22,20 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { format } from "date-fns";
-import { theatersAPI } from "@/utils/api";
-
-// Theater and Showtime interfaces
-interface Theater {
-  _id: string;
-  name: string;
-  location: string;
-  address?: string;
-  phone?: string;
-  email?: string;
-  website?: string;
-  heroImageUrl?: string;
-  imageUrl?: string;
-  rating: number;
-  features?: string[];
-  description: string;
-  distance?: string;
-  screens: number;
-  totalSeats: number;
-  established?: string;
-  openHours: {
-    weekday: string;
-    weekend: string;
-  };
-  amenities: string[];
-  status: string;
-}
-
-interface MovieShowtime {
-  movie: {
-    _id: string;
-    title: string;
-    posterUrl: string;
-    duration: number;
-    genre: string[];
-    rating: number;
-  };
-  times: {
-    id: string;
-    time: string;
-    screen: string;
-    price: number;
-  }[];
-}
-
+import { useTheater, useTheaterShowtimes } from "@/hooks/queries";
 
 const TheaterDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("overview");
-  const [theater, setTheater] = useState<Theater | null>(null);
-  const [showtimes, setShowtimes] = useState<MovieShowtime[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [date, setDate] = useState<Date>(new Date());
+  const [date] = useState<Date>(() => new Date()); // shows for today
+  // Theater, show and seat-count changes arrive live (LiveQuerySync invalidates these queries).
+  const theaterQuery = useTheater(id);
+  const showtimesQuery = useTheaterShowtimes(id, format(date, 'yyyy-MM-dd'));
+  const theater = theaterQuery.data ?? null;
+  const showtimes = showtimesQuery.data ?? [];
+  const loading = theaterQuery.isPending || showtimesQuery.isPending;
+  const error = theaterQuery.isError || showtimesQuery.isError ? "Failed to load theater details. Please try again later." : "";
   
   // Get hash from URL to auto-select the showtimes tab
   useEffect(() => {
@@ -85,33 +44,6 @@ const TheaterDetails: React.FC = () => {
     }
   }, []);
   
-  // Fetch theater details
-  useEffect(() => {
-    const fetchTheaterDetails = async () => {
-      if (!id) return;
-      
-      try {
-        setLoading(true);
-        const theaterData = await theatersAPI.getById(id);
-        setTheater(theaterData);
-        setError("");
-        
-        // Fetch showtimes for this theater
-        if (date) {
-          const formattedDate = format(date, 'yyyy-MM-dd');
-          const showtimeData = await theatersAPI.getShowtimes(id, { date: formattedDate });
-          setShowtimes(showtimeData);
-        }
-      } catch (err) {
-        console.error("Error fetching theater details:", err);
-        setError("Failed to load theater details. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    fetchTheaterDetails();
-  }, [id, date]);
   
   // Handle navigation to booking page
   const handleBooking = (movieId: string, showtimeId: string) => {
@@ -122,7 +54,7 @@ const TheaterDetails: React.FC = () => {
   if (loading) {
     return (
       <div className="container mx-auto py-20 flex justify-center items-center">
-        <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary" />
+        <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary-text" />
         <span className="ml-2 text-white">Loading theater details...</span>
       </div>
     );
@@ -167,11 +99,11 @@ const TheaterDetails: React.FC = () => {
             </div>
             
             <div className="flex-1">
-              <div className="flex justify-between items-start">
+              <div className="flex flex-col sm:flex-row justify-between items-start gap-2">
                 <div className="flex-1">
                   <h1 className="text-3xl font-bold text-white mb-2">{theater.name}</h1>
-                  <div className="flex items-center text-gray-300 gap-2 mb-2">
-                    <MapPin className="h-4 w-4" />
+                  <div className="flex flex-wrap items-center text-gray-300 gap-2 mb-2">
+                    <MapPin className="h-4 w-4" aria-hidden="true" />
                     <span>{theater.location}</span>
                     <span className="mx-2">•</span>
                     <div className="flex items-center">
@@ -193,7 +125,7 @@ const TheaterDetails: React.FC = () => {
       
       {/* Tabs */}
       <Tabs defaultValue="overview" value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="mb-6">
+        <TabsList className="mb-6 h-auto flex-wrap justify-start">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="showtimes">Showtimes</TabsTrigger>
           <TabsTrigger value="amenities">Amenities</TabsTrigger>
@@ -210,7 +142,7 @@ const TheaterDetails: React.FC = () => {
               <div className="bg-filmflex-secondary/20 p-4 rounded-lg border border-white/10">
                 <h3 className="text-lg font-medium text-white mb-2">Screens</h3>
                 <div className="flex items-center">
-                  <Film className="h-5 w-5 mr-2 text-filmflex-primary" />
+                  <Film className="h-5 w-5 mr-2 text-filmflex-primary-text" />
                   <span className="text-gray-300">{theater.screens} screens</span>
                 </div>
               </div>
@@ -218,7 +150,7 @@ const TheaterDetails: React.FC = () => {
               <div className="bg-filmflex-secondary/20 p-4 rounded-lg border border-white/10">
                 <h3 className="text-lg font-medium text-white mb-2">Seating Capacity</h3>
                 <div className="flex items-center">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2 text-filmflex-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2 text-filmflex-primary-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 8h12M6 12h12M6 16h8" />
                   </svg>
                   <span className="text-gray-300">{theater.totalSeats} seats</span>
@@ -293,7 +225,7 @@ const TheaterDetails: React.FC = () => {
                           Screen {showtime.times[0].screen}
                         </Badge>
                       </div>
-                      <Button variant="ghost" size="sm" className="text-filmflex-primary" asChild>
+                      <Button variant="ghost" size="sm" className="text-filmflex-primary-text" asChild>
                         <Link to={`/movies/${showtime.movie._id}`}>
                           Movie Details
                         </Link>
@@ -338,7 +270,7 @@ const TheaterDetails: React.FC = () => {
                 <Card key={index} className="bg-filmflex-secondary/20 border border-white/10 p-4">
                   <div className="flex items-center gap-3">
                     <div className="h-10 w-10 rounded-full bg-filmflex-primary/20 flex items-center justify-center">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-filmflex-primary">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-filmflex-primary-text">
                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                         <path d="m9 11 3 3L22 4" />
                       </svg>
@@ -361,7 +293,7 @@ const TheaterDetails: React.FC = () => {
                 <div>
                   <h3 className="text-gray-400 mb-1 text-sm">Address</h3>
                   <div className="flex items-start gap-3">
-                    <MapPin className="h-5 w-5 text-filmflex-primary mt-0.5" />
+                    <MapPin className="h-5 w-5 text-filmflex-primary-text mt-0.5" />
                     <span className="text-white">{theater.address}</span>
                   </div>
                 </div>
@@ -369,7 +301,7 @@ const TheaterDetails: React.FC = () => {
                 <div>
                   <h3 className="text-gray-400 mb-1 text-sm">Opening Hours</h3>
                   <div className="flex items-start gap-3">
-                    <Clock className="h-5 w-5 text-filmflex-primary mt-0.5" />
+                    <Clock className="h-5 w-5 text-filmflex-primary-text mt-0.5" />
                     <div className="text-white">
                       <div className="mb-1">Monday - Friday: {theater.openHours.weekday}</div>
                       <div>Saturday - Sunday: {theater.openHours.weekend}</div>
@@ -382,8 +314,8 @@ const TheaterDetails: React.FC = () => {
                 <div>
                   <h3 className="text-gray-400 mb-1 text-sm">Phone</h3>
                   <div className="flex items-center gap-3">
-                    <PhoneCall className="h-5 w-5 text-filmflex-primary" />
-                    <a href={`tel:${theater.phone}`} className="text-white hover:text-filmflex-primary transition-colors">
+                    <PhoneCall className="h-5 w-5 text-filmflex-primary-text" />
+                    <a href={`tel:${theater.phone}`} className="text-white hover:text-filmflex-primary-text transition-colors">
                       {theater.phone}
                     </a>
                   </div>
@@ -392,8 +324,8 @@ const TheaterDetails: React.FC = () => {
                 <div>
                   <h3 className="text-gray-400 mb-1 text-sm">Email</h3>
                   <div className="flex items-center gap-3">
-                    <Mail className="h-5 w-5 text-filmflex-primary" />
-                    <a href={`mailto:${theater.email}`} className="text-white hover:text-filmflex-primary transition-colors">
+                    <Mail className="h-5 w-5 text-filmflex-primary-text" />
+                    <a href={`mailto:${theater.email}`} className="text-white hover:text-filmflex-primary-text transition-colors">
                       {theater.email}
                     </a>
                   </div>
@@ -402,8 +334,8 @@ const TheaterDetails: React.FC = () => {
                 <div>
                   <h3 className="text-gray-400 mb-1 text-sm">Website</h3>
                   <div className="flex items-center gap-3">
-                    <Globe className="h-5 w-5 text-filmflex-primary" />
-                    <a href={`https://${theater.website}`} target="_blank" rel="noopener noreferrer" className="text-white hover:text-filmflex-primary transition-colors">
+                    <Globe className="h-5 w-5 text-filmflex-primary-text" />
+                    <a href={`https://${theater.website}`} target="_blank" rel="noopener noreferrer" className="text-white hover:text-filmflex-primary-text transition-colors">
                       {theater.website}
                     </a>
                   </div>
@@ -417,7 +349,7 @@ const TheaterDetails: React.FC = () => {
             
             <div className="aspect-video rounded-lg overflow-hidden bg-filmflex-secondary/20 flex items-center justify-center">
               <div className="text-center p-4">
-                <MapPin className="h-12 w-12 text-filmflex-primary mx-auto mb-4" />
+                <MapPin className="h-12 w-12 text-filmflex-primary-text mx-auto mb-4" />
                 <p className="text-white mb-2">Map integration will be available soon.</p>
                 <p className="text-gray-400">{theater.address}</p>
               </div>

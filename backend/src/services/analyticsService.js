@@ -271,7 +271,7 @@ async function movieRevenue(startDate, endDate) {
   const rel = new Map(details.map((d) => [String(d._id), d.releaseDate]));
   const last = new Map(lastShows.map((l) => [String(l._id), l.last]));
   return movies
-    .map(({ date, movieId, ...m }) => ({ ...m, releaseDate: rel.get(String(movieId)) || null, endDate: last.get(String(movieId)) || null }))
+    .map(({ date: _omitDate, movieId, ...m }) => ({ ...m, releaseDate: rel.get(String(movieId)) || null, endDate: last.get(String(movieId)) || null }))
     .sort((a, b) => b.revenue - a.revenue);
 }
 

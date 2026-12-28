@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { pageQuery } = require('../utils/paginate');
 const { parseAmount } = require('../utils/format');
 const { parseDurationMinutes, isValidDateString, normalizeTime, localDateString } = require('../utils/time');
 
@@ -111,6 +112,7 @@ const movieQuery = z.object({
   search: z.string().max(100).optional(),
   featured: z.enum(['true', 'false']).optional(),
   sort: z.enum(['rating', 'releaseDate', 'title', 'newest']).optional(),
+  ...pageQuery,
 });
 
 // ---------- theaters ----------
@@ -134,12 +136,14 @@ const theaterFields = {
   distance: optionalText(50),
   established: optionalText(50),
   seatingTypes: stringList.optional(),
+  basePrice: amount.optional(),
 };
 const createTheater = z.object(theaterFields);
 const updateTheater = z.object(theaterFields).partial();
 const theaterQuery = z.object({
   status: z.enum(['active', 'maintenance', 'closed']).optional(),
   search: z.string().max(100).optional(),
+  ...pageQuery,
 });
 const theaterShowtimesQuery = z.object({ date: dateString.optional() });
 
@@ -171,8 +175,12 @@ const showtimeQuery = z.object({
   status: z.enum(['scheduled', 'ongoing', 'completed', 'cancelled']).optional(),
   grouped: z.enum(['true', 'false']).optional(),
   all: z.enum(['true', 'false']).optional(),
+  /** Movie title or theater name (admin list). */
+  search: z.string().max(100).optional(),
+  ...pageQuery,
 });
-const dateRangeQuery = z.object({ startDate: dateString, endDate: dateString });
+const dateRangeQuery = z.object({ startDate: dateString, endDate: dateString, ...pageQuery });
+const pageOnlyQuery = z.object({ ...pageQuery });
 const optionalDateRangeQuery = z.object({ startDate: dateString.optional(), endDate: dateString.optional() });
 const seatsBody = z.object({ seats: seatList, holdToken: z.string().max(100).optional() });
 
@@ -240,7 +248,7 @@ module.exports = {
   register, login, updateProfile, changePassword, forgot, resetPassword,
   createMovie, updateMovie, movieQuery,
   createTheater, updateTheater, theaterQuery, theaterShowtimesQuery,
-  createShowtime, updateShowtime, showtimeQuery, dateRangeQuery, optionalDateRangeQuery, seatsBody,
+  createShowtime, updateShowtime, showtimeQuery, dateRangeQuery, pageOnlyQuery, optionalDateRangeQuery, seatsBody,
   createBooking, quoteBody, checkoutBody,
   generalSettings, featureSettings, notificationSettings, paymentSettings,
 };

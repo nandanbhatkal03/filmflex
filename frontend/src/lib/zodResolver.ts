@@ -9,7 +9,7 @@ import type { ZodType } from 'zod';
  * small resolver replaces it without changing package versions.
  */
 export function zodResolver<TFieldValues extends FieldValues>(
-  schema: ZodType<TFieldValues, any>
+  schema: ZodType<TFieldValues, unknown>
 ): Resolver<TFieldValues> {
   return async (values) => {
     const result = await schema.safeParseAsync(values);
@@ -26,13 +26,14 @@ export function zodResolver<TFieldValues extends FieldValues>(
 }
 
 /** { "a.b": err } -> { a: { b: err } } as react-hook-form expects. */
+type ErrorTree = { [key: string]: ErrorTree | FieldError };
 function toNested(flat: Record<string, FieldError>) {
-  const out: Record<string, any> = {};
+  const out: ErrorTree = {};
   for (const [path, err] of Object.entries(flat)) {
     const keys = path ? path.split('.') : ['root'];
     let node = out;
     keys.slice(0, -1).forEach((k) => {
-      node = node[k] ||= {};
+      node = (node[k] ||= {}) as ErrorTree;
     });
     node[keys[keys.length - 1]] = err;
   }

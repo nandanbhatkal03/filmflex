@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   Card,
   CardContent,
@@ -17,7 +17,6 @@ import {
   Plus,
   Users,
   MapPin,
-  Calendar,
   Loader2,
   AlertTriangle,
 } from "lucide-react";
@@ -32,34 +31,11 @@ import {
 import TheaterDialog from "@/components/admin/dialogs/TheaterDialog";
 import DeleteConfirmationDialog from "@/components/admin/dialogs/DeleteConfirmationDialog";
 import { TheaterFormData } from "@/components/admin/forms/TheaterForm";
-import { adminTheatersAPI } from "@/utils/api";
-
-interface Theater {
-  _id: string;
-  name: string;
-  location: string;
-  screens: number;
-  totalSeats: number;
-  status: "active" | "maintenance" | "closed";
-  description?: string;
-  amenities?: string[];
-  established?: string;
-  rating?: number;
-  features?: string[];
-  imageUrl?: string;
-  heroImageUrl?: string;
-  openHours?: {
-    weekday: string;
-    weekend: string;
-  };
-  phone?: string;
-  email?: string;
-  website?: string;
-  address?: string;
-  distance?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}
+import { adminTheatersAPI, apiErrorMessage } from "@/utils/api";
+import { useAdminTheaters, useInvalidatingMutation } from "@/hooks/queries";
+import { qk } from "@/hooks/query-keys";
+import { statusOf } from "@/lib/query-client";
+import type { Theater, TheaterBody, TheaterUpdateBody } from "@/types/api.generated";
 
 const ManageTheaters: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -67,60 +43,33 @@ const ManageTheaters: React.FC = () => {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [selectedTheater, setSelectedTheater] = useState<Theater | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [theaters, setTheaters] = useState<Theater[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string>("");
-  
-  // Fetch theaters from the backend
-  useEffect(() => {
-    const fetchTheaters = async () => {
-      try {
-        setIsLoading(true);
-        
-        // Check if admin token exists
-        const adminToken = localStorage.getItem('adminToken');
-        if (!adminToken) {
-          setError("You must be logged in as an admin to view this page.");
-          toast.error("Authentication required");
-          return;
-        }
-        
-        const data = await adminTheatersAPI.getAll();
-        if (Array.isArray(data)) {
-          setTheaters(data);
-          setError("");
-        } else {
-          setTheaters([]);
-          setError("Invalid data format received from server");
-        }
-      } catch (err: any) {
-        console.error("Error fetching theaters:", err);
-        if (err?.response?.status === 401) {
-          setError("You are not authorized to view this page. Please log in as an admin.");
-          toast.error("Authentication failed");
-        } else {
-          setError("Failed to load theaters. Please try again.");
-          toast.error("Failed to load theaters");
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    };
+  // Live: theater changes invalidate this query (LiveQuerySync).
+  const theatersQuery = useAdminTheaters();
+  const theaters = theatersQuery.data ?? [];
+  const isLoading = theatersQuery.isPending;
+  const error = theatersQuery.isError
+    ? statusOf(theatersQuery.error) === 401
+      ? "You are not authorized to view this page. Please log in as an admin."
+      : "Failed to load theaters. Please try again."
+    : "";
 
-    fetchTheaters();
-  }, []);
+  // A theater change affects theater pages, showtime listings (names) and the dashboard.
+  const changed = [qk.theaters.all, qk.showtimes.all, qk.admin.all];
+  const createTheater = useInvalidatingMutation((theater: TheaterBody) => adminTheatersAPI.create(theater), changed);
+  const updateTheater = useInvalidatingMutation(({ id, theater }: { id: string; theater: TheaterUpdateBody }) => adminTheatersAPI.update(id, theater), changed);
+  const deleteTheater = useInvalidatingMutation((id: string) => adminTheatersAPI.delete(id), changed);
+  const isSubmitting = createTheater.isPending || updateTheater.isPending || deleteTheater.isPending;
   
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
       case 'active':
-        return 'bg-green-500/20 text-green-500';
+        return 'bg-green-500/20 text-green-400';
       case 'maintenance':
-        return 'bg-yellow-500/20 text-yellow-500';
+        return 'bg-yellow-500/20 text-yellow-300';
       case 'closed':
-        return 'bg-red-500/20 text-red-500';
+        return 'bg-red-500/20 text-red-300';
       default:
-        return 'bg-gray-500/20 text-gray-500';
+        return 'bg-gray-500/20 text-gray-400';
     }
   };
   
@@ -131,84 +80,62 @@ const ManageTheaters: React.FC = () => {
 
   const handleAddTheater = async (data: TheaterFormData) => {
     try {
-      setIsSubmitting(true);
       
-      // Prepare the data for the API
-      const theaterData = {
+      const theaterData: TheaterBody = {
         name: data.name,
         location: data.location,
         screens: parseInt(data.screens),
         totalSeats: parseInt(data.capacity),
+        basePrice: parseInt(data.basePrice),
         status: data.status,
         description: data.description || 'A modern cinema experience',
         amenities: data.amenities || ['Parking', 'Food Court', 'Dolby Sound'],
       };
       
-      // Call the API to create a new theater
-      await adminTheatersAPI.create(theaterData);
-      
-      // Refresh the theaters list
-      const updatedTheaters = await adminTheatersAPI.getAll();
-      setTheaters(updatedTheaters);
+      await createTheater.mutateAsync(theaterData);
       
       // Close the dialog and show a success message
       setIsAddDialogOpen(false);
       toast.success("Theater added successfully!");
     } catch (error) {
       console.error("Error adding theater:", error);
-      toast.error("Failed to add theater");
-    } finally {
-      setIsSubmitting(false);
+      toast.error(apiErrorMessage(error, "Failed to add theater"));
     }
   };
 
   const handleEditTheater = async (data: TheaterFormData) => {
     try {
-      setIsSubmitting(true);
       
       if (selectedTheater) {
-        // Prepare the data for the API
-        const theaterData = {
+        const theaterData: TheaterUpdateBody = {
           name: data.name,
           location: data.location,
           screens: parseInt(data.screens),
           totalSeats: parseInt(data.capacity),
+          basePrice: parseInt(data.basePrice),
           status: data.status,
           description: data.description || selectedTheater.description || 'A modern cinema experience',
           amenities: data.amenities || selectedTheater.amenities || ['Parking', 'Food Court', 'Dolby Sound'],
         };
         
-        // Call the API to update the theater
-        await adminTheatersAPI.update(selectedTheater._id, theaterData);
-        
-        // Refresh the theaters list
-        const updatedTheaters = await adminTheatersAPI.getAll();
-        setTheaters(updatedTheaters);
+        await updateTheater.mutateAsync({ id: selectedTheater._id, theater: theaterData });
         
         // Close the dialog and show a success message
         setIsEditDialogOpen(false);
         setSelectedTheater(null);
         toast.success("Theater updated successfully!");
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error updating theater:", error);
-      toast.error("Failed to update theater");
-    } finally {
-      setIsSubmitting(false);
+      toast.error(apiErrorMessage(error, "Failed to update theater"));
     }
   };
 
   const handleDeleteTheater = async () => {
     try {
-      setIsSubmitting(true);
       
       if (selectedTheater) {
-        // Call the API to delete the theater
-        await adminTheatersAPI.delete(selectedTheater._id);
-        
-        // Refresh the theaters list
-        const updatedTheaters = await adminTheatersAPI.getAll();
-        setTheaters(updatedTheaters);
+        await deleteTheater.mutateAsync(selectedTheater._id);
         
         // Close the dialog and show a success message
         setIsDeleteDialogOpen(false);
@@ -217,9 +144,7 @@ const ManageTheaters: React.FC = () => {
       }
     } catch (error) {
       console.error("Error deleting theater:", error);
-      toast.error("Failed to delete theater");
-    } finally {
-      setIsSubmitting(false);
+      toast.error(apiErrorMessage(error, "Failed to delete theater"));
     }
   };
   
@@ -254,7 +179,7 @@ const ManageTheaters: React.FC = () => {
         <CardContent>
           <div className="flex flex-col sm:flex-row gap-4 mb-6">
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-500" />
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
               <Input
                 placeholder="Search theaters..."
                 value={searchTerm}
@@ -271,7 +196,7 @@ const ManageTheaters: React.FC = () => {
           
           {isLoading ? (
             <div className="flex justify-center items-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-filmflex-primary" />
+              <Loader2 className="h-8 w-8 animate-spin text-filmflex-primary-text" />
               <span className="ml-3 text-lg">Loading theaters...</span>
             </div>
           ) : filteredTheaters.length === 0 ? (
@@ -313,23 +238,25 @@ const ManageTheaters: React.FC = () => {
                         variant="ghost" 
                         size="icon" 
                         className="h-8 w-8"
+                        aria-label={`Edit ${theater.name}`}
                         onClick={() => {
                           setSelectedTheater(theater);
                           setIsEditDialogOpen(true);
                         }}
                       >
-                        <Edit className="h-4 w-4" />
+                        <Edit className="h-4 w-4" aria-hidden="true" />
                       </Button>
                       <Button 
                         variant="ghost" 
                         size="icon" 
                         className="h-8 w-8 text-red-500"
+                        aria-label={`Delete ${theater.name}`}
                         onClick={() => {
                           setSelectedTheater(theater);
                           setIsDeleteDialogOpen(true);
                         }}
                       >
-                        <Trash className="h-4 w-4" />
+                        <Trash className="h-4 w-4" aria-hidden="true" />
                       </Button>
                     </TableCell>
                   </TableRow>

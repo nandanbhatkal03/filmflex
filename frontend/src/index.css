@@ -16,7 +16,7 @@
     --popover: 226 71% 4%;
     --popover-foreground: 210 40% 98%;
 
-    --primary: 0 91% 50%;
+    --primary: 0 72% 51%;
     --primary-foreground: 210 40% 98%;
 
     --secondary: 217.2 32.6% 17.5%;
@@ -39,7 +39,7 @@
 
     --sidebar-background: 226 71% 8%;
     --sidebar-foreground: 210 40% 98%;
-    --sidebar-primary: 0 91% 50%;
+    --sidebar-primary: 0 72% 51%;
     --sidebar-primary-foreground: 210 40% 98%;
     --sidebar-accent: 226 71% 12%;
     --sidebar-accent-foreground: 210 40% 98%;
@@ -104,4 +104,10 @@
 
 .font-poppins {
   font-family: 'Poppins', sans-serif;
+}
+
+/* Recharts keeps its (hidden) tooltip at the last hover position, which can lie outside the
+   chart after a resize and make a phone-sized page scroll sideways. Keep it inside the chart. */
+.recharts-wrapper {
+  overflow: hidden;
 }

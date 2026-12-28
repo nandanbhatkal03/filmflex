@@ -1,6 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { qk } from '@/hooks/query-keys';
+import { statusOf as statusOfError } from '@/lib/query-client';
 import { Loader2 } from 'lucide-react';
 import { showtimesAPI } from '@/utils/api';
+import type { SeatStatus as SeatState } from '@/types/api.generated';
 import { subscribeToSeats } from '@/utils/socket';
 
 type SeatStatus = 'available' | 'selected' | 'reserved' | 'locked';
@@ -26,7 +30,8 @@ const Seat: React.FC<SeatProps> = ({ id, status, onClick }) => {
           : 'seat-reserved'
       }`}
       disabled={!clickable}
-      aria-label={`Seat ${id}, ${status}`}
+      // The name starts from the visible number so voice control ("click 5") finds the seat.
+      aria-label={`Row ${id[0]} seat ${id.slice(1)}, ${status}`}
       aria-pressed={status === 'selected'}
       onClick={() => clickable && onClick(id)}
     >
@@ -44,79 +49,83 @@ interface SeatGridProps {
   unavailableSeats?: string[];
 }
 
-interface LayoutCell {
-  id: string;
-  status: 'available' | 'reserved' | 'locked';
-  lockedByYou?: boolean;
-}
 
 const MAX_SEATS = 10;
 
 const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, refreshKey = 0, unavailableSeats = [] }) => {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [rows, setRows] = useState<string[]>([]);
-  const [seatsPerRow, setSeatsPerRow] = useState(0);
-  const [serverStatus, setServerStatus] = useState<Record<string, LayoutCell['status']>>({});
   const [selected, setSelected] = useState<string[]>([]);
-  const [price, setPrice] = useState(0);
-  const [bookable, setBookable] = useState(true);
   const [limitHit, setLimitHit] = useState(false);
   const onSeatSelectRef = useRef(onSeatSelect);
   onSeatSelectRef.current = onSeatSelect;
 
-  const updateSelected = useCallback((next: string[]) => {
-    setSelected(next);
-    onSeatSelectRef.current(next);
-  }, []);
+  // Tell the parent after each change. (Calling it inside a setSelected updater would
+  // update the parent while this component renders, which React warns about.)
+  useEffect(() => {
+    onSeatSelectRef.current(selected);
+  }, [selected]);
 
-  const loadLayout = useCallback(async (isFirst: boolean) => {
-    try {
-      if (isFirst) setLoading(true);
-      setError(null);
-      const data = await showtimesAPI.getSeatLayout(showtimeId);
-      const status: Record<string, LayoutCell['status']> = {};
-      const mine: string[] = [];
-      const rowKeys = Object.keys(data.seatLayout);
-      for (const row of rowKeys) {
-        for (const cell of Object.values(data.seatLayout[row]) as LayoutCell[]) {
-          status[cell.id] = cell.status;
-          if (cell.lockedByYou) mine.push(cell.id);
-        }
+  const updateSelected = setSelected;
+
+  // The seat map is a query; seat events from other customers invalidate it (Socket.IO).
+  const queryClient = useQueryClient();
+  const layoutQuery = useQuery({
+    queryKey: qk.showtimes.seats(showtimeId),
+    queryFn: () => showtimesAPI.getSeatLayout(showtimeId),
+    enabled: Boolean(showtimeId),
+    staleTime: 0,
+  });
+  const { refetch } = layoutQuery;
+  const loading = layoutQuery.isPending;
+  const error = layoutQuery.isError
+    ? statusOfError(layoutQuery.error) === 404
+      ? 'This showtime no longer exists.'
+      : 'Failed to load the seat layout. Please try again.'
+    : null;
+
+  const layout = useMemo(() => {
+    const data = layoutQuery.data;
+    if (!data) return null;
+    const status: Record<string, SeatState> = {};
+    const mine: string[] = [];
+    const rowKeys = Object.keys(data.seatLayout);
+    for (const row of rowKeys) {
+      for (const cell of Object.values(data.seatLayout[row] ?? {})) {
+        status[cell.id] = cell.status;
+        if (cell.lockedByYou) mine.push(cell.id);
       }
-      setRows(rowKeys);
-      setSeatsPerRow(data.seatsPerRow || Math.max(...rowKeys.map((r) => Object.keys(data.seatLayout[r]).length)));
-      setServerStatus(status);
-      setPrice(Number(data.price) || 0);
-      setBookable(data.bookable !== false);
-      setSelected((prev) => {
-        // Keep selections that are still free; on first load, restore seats this user still holds.
-        const base = isFirst && prev.length === 0 ? mine : prev;
-        const next = base.filter((id) => status[id] === 'available');
-        onSeatSelectRef.current(next);
-        return next;
-      });
-    } catch (err: any) {
-      setError(err?.response?.status === 404 ? 'This showtime no longer exists.' : 'Failed to load the seat layout. Please try again.');
-    } finally {
-      if (isFirst) setLoading(false);
     }
-  }, [showtimeId]);
+    return {
+      rows: rowKeys,
+      seatsPerRow: data.seatsPerRow || Math.max(...rowKeys.map((r) => Object.keys(data.seatLayout[r] ?? {}).length)),
+      status,
+      mine,
+      price: Number(data.price) || 0,
+      bookable: data.bookable !== false,
+    };
+  }, [layoutQuery.data]);
+  const rows = layout?.rows ?? [];
+  const seatsPerRow = layout?.seatsPerRow ?? 0;
+  const serverStatus = layout?.status ?? {};
+  const price = layout?.price ?? 0;
+  const bookable = layout?.bookable ?? true;
+
+  // Keep selections that are still free; on the first load, restore seats this user still holds.
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    if (!layout) return;
+    const isFirst = firstLoad.current;
+    firstLoad.current = false;
+    setSelected((prev) => (isFirst && prev.length === 0 ? layout.mine : prev).filter((id) => layout.status[id] === 'available'));
+  }, [layout]);
 
   useEffect(() => {
-    loadLayout(true);
-  }, [loadLayout]);
-
-  useEffect(() => {
-    if (refreshKey > 0) loadLayout(false);
-  }, [refreshKey, loadLayout]);
+    if (refreshKey > 0) refetch();
+  }, [refreshKey, refetch]);
 
   useEffect(() => {
     if (unavailableSeats.length) {
       setSelected((prev) => {
-        const next = prev.filter((s) => !unavailableSeats.includes(s));
-        onSeatSelectRef.current(next);
-        return next;
+        return prev.filter((s) => !unavailableSeats.includes(s));
       });
     }
   }, [unavailableSeats]);
@@ -124,8 +133,8 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, refreshKe
   // Live updates from other customers. Our own locks are reloaded rather than shown as "locked".
   useEffect(() => {
     if (!showtimeId) return;
-    return subscribeToSeats(showtimeId, () => loadLayout(false));
-  }, [showtimeId, loadLayout]);
+    return subscribeToSeats(showtimeId, () => queryClient.invalidateQueries({ queryKey: qk.showtimes.seats(showtimeId) }));
+  }, [showtimeId, queryClient]);
 
   const handleSeatClick = (id: string) => {
     if (selected.includes(id)) {
@@ -156,7 +165,7 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, refreshKe
     return (
       <div className="w-full flex flex-col items-center justify-center py-12">
         <p className="text-red-500 mb-4">{error}</p>
-        <button className="px-4 py-2 bg-primary text-white rounded-md" onClick={() => loadLayout(true)}>
+        <button className="px-4 py-2 bg-primary text-white rounded-md" onClick={() => refetch()}>
           Try Again
         </button>
       </div>
@@ -192,7 +201,7 @@ const SeatGrid: React.FC<SeatGridProps> = ({ showtimeId, onSeatSelect, refreshKe
       </div>
 
       <div className="mb-6 text-center">
-        <p className="text-primary font-medium">Price per seat: ₹{price.toFixed(2)}</p>
+        <p className="text-filmflex-primary-text font-medium">Price per seat: ₹{price.toFixed(2)}</p>
         {limitHit && <p className="text-sm text-yellow-500 mt-1">You can book up to {MAX_SEATS} seats at a time.</p>}
       </div>
 

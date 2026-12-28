@@ -14,7 +14,7 @@ async function createCheckoutSession(req, res) {
 async function stripeWebhook(req, res) {
   const event = payments.constructEvent(req.body, req.get('stripe-signature'));
   const result = await bookingService.handleStripeEvent(event);
-  if (result.outcome !== 'duplicate') console.log(`[payment] ${event.type} ${event.id}: ${result.outcome}`);
+  if (result.outcome !== 'duplicate') req.log.info({ event: event.id, type: event.type, outcome: result.outcome }, 'stripe webhook handled');
   res.json({ received: true, ...result });
 }
 

@@ -37,6 +37,8 @@ const bookingSchema = new mongoose.Schema(
       amount: { type: Number }, // paise
       currency: { type: String },
       paidAt: { type: Date },
+      // Set by the sweeper when Stripe says the session is paid but no webhook has confirmed it yet.
+      awaitingWebhookSince: { type: Date },
     },
     refund: {
       status: { type: String }, // requested | processed | failed

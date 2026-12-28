@@ -6,6 +6,10 @@ const NODE_ENV = env.NODE_ENV || 'development';
 const isProd = NODE_ENV === 'production';
 const isTest = NODE_ENV === 'test';
 
+const intOr = (v, dflt) => {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) && n >= 0 ? n : dflt;
+};
 const bool = (v, dflt = false) => (v === undefined || v === '' ? dflt : /^(1|true|yes)$/i.test(v));
 
 const config = {
@@ -16,6 +20,12 @@ const config = {
   mongodbUri: env.MONGODB_URI,
   jwtSecret: env.JWT_SECRET,
   jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
+  // Session cookies (HttpOnly). Secure is on in production; browsers also accept it on http://localhost.
+  // Use COOKIE_SAMESITE=none (with HTTPS) only when the frontend and API are on different sites.
+  cookie: {
+    secure: bool(env.COOKIE_SECURE, isProd),
+    sameSite: (env.COOKIE_SAMESITE || 'lax').toLowerCase(),
+  },
   frontendUrls: (env.FRONTEND_URL || 'http://localhost:8080')
     .split(',')
     .map((s) => s.trim().replace(/\/$/, ''))
@@ -23,7 +33,7 @@ const config = {
   admin: {
     email: env.ADMIN_EMAIL,
     password: env.ADMIN_PASSWORD,
-    name: env.ADMIN_NAME || 'FlimFlex Admin',
+    name: env.ADMIN_NAME || 'FilmFlex Admin',
   },
   stripe: {
     secretKey: env.STRIPE_SECRET_KEY || '',
@@ -37,7 +47,7 @@ const config = {
     port: parseInt(env.EMAIL_PORT, 10) || 587,
     user: env.EMAIL_USER,
     password: env.EMAIL_PASSWORD,
-    from: env.EMAIL_FROM || 'FlimFlex <no-reply@flimflex.local>',
+    from: env.EMAIL_FROM || 'FilmFlex <no-reply@flimflex.local>',
   },
   seatLockMinutes: 5,
   // Stripe Checkout sessions must live at least 30 minutes. The session is created
@@ -48,6 +58,15 @@ const config = {
   utcOffsetMinutes: 330, // Showtime dates and times are India Standard Time (no DST)
   sweepIntervalMs: parseInt(env.SWEEP_INTERVAL_MS, 10) || 30_000,
   rateLimitEnabled: !isTest && bool(env.RATE_LIMIT, true),
+  // Days of shows the server keeps generated ahead (today included). 0 turns the automatic schedule off.
+  autoScheduleDays: intOr(env.AUTO_SCHEDULE_DAYS, isTest ? 0 : 7),
+  tmdb: {
+    // A free TMDB "API Key" (v3) or "API Read Access Token" (v4); see README. Empty = no import.
+    apiKey: (env.TMDB_API_KEY || '').trim(),
+    region: (env.TMDB_REGION || 'IN').toUpperCase(),
+    // How often the server refreshes now-playing / upcoming movies. 0 = only on demand.
+    syncHours: intOr(env.TMDB_SYNC_HOURS, 24),
+  },
 };
 
 /** Fails fast on configuration that would make the server unsafe or useless. */
@@ -66,6 +85,12 @@ function validateConfig({ requireDb = true } = {}) {
   if (webhookSecret && !webhookSecret.startsWith('whsec_')) {
     errors.push('STRIPE_WEBHOOK_SECRET must start with whsec_ (printed by `stripe listen`, or shown on the webhook endpoint in the Stripe dashboard).');
   }
+  if (!['lax', 'strict', 'none'].includes(config.cookie.sameSite)) {
+    errors.push('COOKIE_SAMESITE must be lax, strict or none.');
+  } else if (config.cookie.sameSite === 'none' && !config.cookie.secure) {
+    errors.push('COOKIE_SAMESITE=none requires COOKIE_SECURE=true (browsers reject it otherwise).');
+  }
+  if (isProd && !config.cookie.secure) errors.push('COOKIE_SECURE must not be false in production.');
   if (bool(env.PAYMENT_MOCK)) {
     errors.push('PAYMENT_MOCK is not supported. Use Stripe test-mode keys instead.');
   }

@@ -1,5 +1,7 @@
-// Seed data (converted from the original TypeScript file; values unchanged).
-// Showtime dates are shifted to upcoming days by scripts/seed.js.
+// Sample catalog for `npm run seed`. Showtimes are not listed here: the seed, and the
+// server itself, generate a rolling schedule for every active theater
+// (src/services/scheduleService.js). Posters of the films added in 2026 are
+// served from Wikipedia; real current releases can be imported from TMDB (see README).
 
 const seedMovies = [
   {
@@ -47,7 +49,7 @@ const seedMovies = [
     price: "₹350",
     director: "Christopher Nolan",
     cast: ["Christian Bale", "Heath Ledger", "Aaron Eckhart", "Michael Caine"],
-    rating: 9.0,
+    rating: 9,
     trailer: "https://www.youtube.com/embed/EXeTwQWrcwY"
   },
   {
@@ -79,7 +81,7 @@ const seedMovies = [
     price: "₹450",
     director: "Denis Villeneuve",
     cast: ["Timothée Chalamet", "Rebecca Ferguson", "Oscar Isaac", "Josh Brolin"],
-    rating: 8.0,
+    rating: 8,
     trailer: "https://www.youtube.com/embed/n9xhJrPXop4"
   },
   {
@@ -148,19 +150,19 @@ const seedMovies = [
   },
   {
     id: "10",
-    title: "Goodfellas",
-    posterUrl: "https://m.media-amazon.com/images/M/MV5BY2NkZjEzMDgtN2RjYy00YzM1LWI4ZmQtMjA4YTQyYzBkOTNhXkEyXkFqcGdeQXVyNzkwMjQ5NzM@._V1_.jpg",
+    title: "Whiplash",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/0/01/Whiplash_poster.jpg",
     backdropUrl: "https://images.unsplash.com/photo-1487958449943-2429e8be8625",
-    duration: "2h 26m",
-    genre: ["Biography", "Crime", "Drama"],
-    releaseDate: new Date("1990-09-21"),
+    duration: "1h 47m",
+    genre: ["Drama", "Music"],
+    releaseDate: new Date("2014-10-10"),
     status: "active",
-    description: "The story of Henry Hill and his life in the mob, covering his relationship with his wife Karen Hill and his mob partners Jimmy Conway and Tommy DeVito.",
+    description: "A promising young drummer enrolls at a cut-throat music conservatory, where his ambition is pushed to the limit by a ruthless instructor who will stop at nothing to realize a student's potential.",
     price: "₹300",
-    director: "Martin Scorsese",
-    cast: ["Robert De Niro", "Ray Liotta", "Joe Pesci", "Lorraine Bracco"],
-    rating: 8.7,
-    trailer: "https://www.youtube.com/embed/qo5jJpHtI1Y"
+    director: "Damien Chazelle",
+    cast: ["Miles Teller", "J.K. Simmons", "Paul Reiser", "Melissa Benoist"],
+    rating: 8.5,
+    trailer: ""
   },
   {
     id: "11",
@@ -193,6 +195,198 @@ const seedMovies = [
     cast: ["Tom Hanks", "Robin Wright", "Gary Sinise", "Sally Field"],
     rating: 8.8,
     trailer: "https://www.youtube.com/embed/bLvqoHBptjg"
+  },
+  {
+    id: "13",
+    title: "Oppenheimer",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/4/4a/Oppenheimer_%28film%29.jpg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/4/4a/Oppenheimer_%28film%29.jpg",
+    duration: "3h 0m",
+    genre: ["Biography", "Drama", "History"],
+    releaseDate: new Date("2023-07-21"),
+    status: "active",
+    description: "The story of J. Robert Oppenheimer, the physicist who led the Manhattan Project, and the personal and political cost of building the first atomic bomb.",
+    price: "₹400",
+    director: "Christopher Nolan",
+    cast: ["Cillian Murphy", "Emily Blunt", "Matt Damon", "Robert Downey Jr."],
+    rating: 8.3,
+    trailer: "https://www.youtube.com/embed/uYPbbksJxIg"
+  },
+  {
+    id: "14",
+    title: "Dune: Part Two",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/5/52/Dune_Part_Two_poster.jpeg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/5/52/Dune_Part_Two_poster.jpeg",
+    duration: "2h 46m",
+    genre: ["Sci-Fi", "Adventure", "Drama"],
+    releaseDate: new Date("2024-03-01"),
+    status: "active",
+    description: "Paul Atreides unites with Chani and the Fremen on a path of revenge against the conspirators who destroyed his family, while trying to prevent a terrible future only he can foresee.",
+    price: "₹450",
+    director: "Denis Villeneuve",
+    cast: ["Timothée Chalamet", "Zendaya", "Rebecca Ferguson", "Austin Butler"],
+    rating: 8.5,
+    trailer: "https://www.youtube.com/embed/Way9Dexny3w"
+  },
+  {
+    id: "15",
+    title: "RRR",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/d/d7/RRR_Poster.jpg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/d/d7/RRR_Poster.jpg",
+    duration: "3h 7m",
+    genre: ["Action", "Drama"],
+    releaseDate: new Date("2022-03-25"),
+    status: "active",
+    description: "In 1920s India, two revolutionaries with very different missions form an unlikely friendship, unaware that they stand on opposite sides of a fight against colonial rule.",
+    price: "₹300",
+    director: "S. S. Rajamouli",
+    cast: ["N. T. Rama Rao Jr.", "Ram Charan", "Ajay Devgn", "Alia Bhatt"],
+    rating: 7.8,
+    trailer: "https://www.youtube.com/embed/NgBoMJy386M"
+  },
+  {
+    id: "16",
+    title: "K.G.F: Chapter 2",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/d/d0/K.G.F_Chapter_2.jpg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/d/d0/K.G.F_Chapter_2.jpg",
+    duration: "2h 48m",
+    genre: ["Action", "Crime", "Drama"],
+    releaseDate: new Date("2022-04-14"),
+    status: "active",
+    description: "Rocky, now ruler of the Kolar Gold Fields, must defend his empire from ruthless rivals and the government, whatever the price.",
+    price: "₹300",
+    director: "Prashanth Neel",
+    cast: ["Yash", "Sanjay Dutt", "Raveena Tandon", "Srinidhi Shetty"],
+    rating: 8.2,
+    trailer: "https://www.youtube.com/embed/JKa05nyUmuQ"
+  },
+  {
+    id: "17",
+    title: "Kantara",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/8/84/Kantara_poster.jpeg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/8/84/Kantara_poster.jpeg",
+    duration: "2h 28m",
+    genre: ["Action", "Drama", "Thriller"],
+    releaseDate: new Date("2022-09-30"),
+    status: "active",
+    description: "In a coastal Karnataka village, a hot-headed Kambala champion clashes with a forest officer as an old pact between the villagers, their land and their deity is put to the test.",
+    price: "₹250",
+    director: "Rishab Shetty",
+    cast: ["Rishab Shetty", "Sapthami Gowda", "Kishore", "Achyuth Kumar"],
+    rating: 8.2,
+    trailer: ""
+  },
+  {
+    id: "18",
+    title: "Spider-Man: Across the Spider-Verse",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/b/b4/Spider-Man-_Across_the_Spider-Verse_poster.jpg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/b/b4/Spider-Man-_Across_the_Spider-Verse_poster.jpg",
+    duration: "2h 20m",
+    genre: ["Animation", "Action", "Adventure"],
+    releaseDate: new Date("2023-06-02"),
+    status: "active",
+    description: "Miles Morales is catapulted across the Multiverse, where he meets a society of Spider-People sworn to protect its existence, and must redefine what it means to be a hero.",
+    price: "₹350",
+    director: "Joaquim Dos Santos, Kemp Powers, Justin K. Thompson",
+    cast: ["Shameik Moore", "Hailee Steinfeld", "Oscar Isaac", "Jake Johnson"],
+    rating: 8.5,
+    trailer: "https://www.youtube.com/embed/shW9i6k8cB0"
+  },
+  {
+    id: "19",
+    title: "Parasite",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/5/53/Parasite_%282019_film%29.png",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/5/53/Parasite_%282019_film%29.png",
+    duration: "2h 12m",
+    genre: ["Drama", "Thriller"],
+    releaseDate: new Date("2019-05-30"),
+    status: "active",
+    description: "The struggling Kim family schemes its way into jobs with the wealthy Park family, until an unexpected discovery turns the arrangement into something far darker.",
+    price: "₹300",
+    director: "Bong Joon Ho",
+    cast: ["Song Kang-ho", "Lee Sun-kyun", "Cho Yeo-jeong", "Choi Woo-shik"],
+    rating: 8.5,
+    trailer: "https://www.youtube.com/embed/5xH0HfJHsaY"
+  },
+  {
+    id: "20",
+    title: "Baahubali 2: The Conclusion",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/9/93/Baahubali_2_The_Conclusion_poster.jpg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/9/93/Baahubali_2_The_Conclusion_poster.jpg",
+    duration: "2h 47m",
+    genre: ["Action", "Drama"],
+    releaseDate: new Date("2017-04-28"),
+    status: "active",
+    description: "Shivudu learns the truth about his father Amarendra Baahubali and sets out to reclaim the kingdom of Mahishmati from the tyrant who betrayed him.",
+    price: "₹280",
+    director: "S. S. Rajamouli",
+    cast: ["Prabhas", "Rana Daggubati", "Anushka Shetty", "Tamannaah Bhatia"],
+    rating: 8.2,
+    trailer: "https://www.youtube.com/embed/G62HrubdD6o"
+  },
+  {
+    id: "21",
+    title: "Top Gun: Maverick",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/1/13/Top_Gun_Maverick_Poster.jpg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/1/13/Top_Gun_Maverick_Poster.jpg",
+    duration: "2h 10m",
+    genre: ["Action", "Drama"],
+    releaseDate: new Date("2022-05-27"),
+    status: "active",
+    description: "After more than thirty years of service, Pete \"Maverick\" Mitchell trains a group of elite graduates for a dangerous mission, and faces the ghosts of his past.",
+    price: "₹380",
+    director: "Joseph Kosinski",
+    cast: ["Tom Cruise", "Miles Teller", "Jennifer Connelly", "Jon Hamm"],
+    rating: 8.2,
+    trailer: "https://www.youtube.com/embed/giXco2jaZ_4"
+  },
+  {
+    id: "22",
+    title: "3 Idiots",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/d/df/3_idiots_poster.jpg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/d/df/3_idiots_poster.jpg",
+    duration: "2h 50m",
+    genre: ["Comedy", "Drama"],
+    releaseDate: new Date("2009-12-25"),
+    status: "active",
+    description: "Two friends search for their long-lost college companion, remembering how he challenged the rote-learning culture of their engineering college.",
+    price: "₹250",
+    director: "Rajkumar Hirani",
+    cast: ["Aamir Khan", "R. Madhavan", "Sharman Joshi", "Kareena Kapoor"],
+    rating: 8.4,
+    trailer: "https://www.youtube.com/embed/K0eDlFX9GMc"
+  },
+  {
+    id: "23",
+    title: "Everything Everywhere All at Once",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/1/1e/Everything_Everywhere_All_at_Once.jpg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/1/1e/Everything_Everywhere_All_at_Once.jpg",
+    duration: "2h 19m",
+    genre: ["Action", "Adventure", "Comedy"],
+    releaseDate: new Date("2022-03-25"),
+    status: "active",
+    description: "A laundromat owner buried in tax trouble discovers she can tap into the lives of her parallel-universe selves, just in time to stop a threat to the multiverse.",
+    price: "₹320",
+    director: "Daniel Kwan, Daniel Scheinert",
+    cast: ["Michelle Yeoh", "Ke Huy Quan", "Stephanie Hsu", "Jamie Lee Curtis"],
+    rating: 7.8,
+    trailer: "https://www.youtube.com/embed/wxN1T1uxQ2g"
+  },
+  {
+    id: "24",
+    title: "Jawan",
+    posterUrl: "https://upload.wikimedia.org/wikipedia/en/3/39/Jawan_film_poster.jpg",
+    backdropUrl: "https://upload.wikimedia.org/wikipedia/en/3/39/Jawan_film_poster.jpg",
+    duration: "2h 49m",
+    genre: ["Action", "Thriller"],
+    releaseDate: new Date("2023-09-07"),
+    status: "active",
+    description: "A man driven by a personal vendetta sets out to fix the wrongs in society, leading a team of women in a series of daring heists.",
+    price: "₹300",
+    director: "Atlee",
+    cast: ["Shah Rukh Khan", "Nayanthara", "Vijay Sethupathi", "Deepika Padukone"],
+    rating: 7,
+    trailer: "https://www.youtube.com/embed/COv52Qyctws"
   }
 ];
 
@@ -208,7 +402,8 @@ const seedTheaters = [
     amenities: ["Air Conditioning", "Dolby Atmos", "Recliner Seats", "Food Court", "Parking", "Wheelchair Access"],
     established: "2018",
     seatingTypes: ["Premium", "Standard", "Recliner"],
-    imageUrl: "https://images.unsplash.com/photo-1487958449943-2429e8be8625"
+    imageUrl: "https://images.unsplash.com/photo-1487958449943-2429e8be8625",
+    basePrice: 300
   },
   {
     id: "2",
@@ -221,61 +416,65 @@ const seedTheaters = [
     amenities: ["Air Conditioning", "Digital Sound", "Comfortable Seating", "Snack Bar", "Parking"],
     established: "1995",
     seatingTypes: ["Balcony", "Dress Circle", "Stall"],
-    imageUrl: "https://images.unsplash.com/photo-1460574283810-2aab119d8511"
+    imageUrl: "https://images.unsplash.com/photo-1460574283810-2aab119d8511",
+    basePrice: 250
+  },
+  {
+    id: "3",
+    name: "Seabird Cineplex",
+    location: "Karwar, Uttara Kannada",
+    screens: "5",
+    capacity: "900",
+    established: "2021",
+    basePrice: 220,
+    description: "A modern five-screen cineplex near the Karwar seafront, with laser projection, stadium seating and a rooftop café that stays open between shows.",
+    amenities: ["Air Conditioning", "Laser Projection", "Dolby 7.1", "Café", "Parking", "Wheelchair Access"],
+    seatingTypes: ["Recliner", "Premium", "Standard"],
+    imageUrl: "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba",
+    status: "active"
+  },
+  {
+    id: "4",
+    name: "Coastal Grand Cinemas",
+    location: "Ankola, Uttara Kannada",
+    screens: "4",
+    capacity: "720",
+    established: "2019",
+    basePrice: 200,
+    description: "Ankola's family favourite: four comfortable screens, generous legroom and a snack counter known for its fresh popcorn and filter coffee.",
+    amenities: ["Air Conditioning", "Dolby Digital", "Snack Bar", "Parking", "Online Booking"],
+    seatingTypes: ["Premium", "Standard"],
+    imageUrl: "https://images.unsplash.com/photo-1595769816263-9b910be24d5f",
+    status: "active"
+  },
+  {
+    id: "5",
+    name: "Kadamba Talkies",
+    location: "Sirsi, Uttara Kannada",
+    screens: "3",
+    capacity: "600",
+    established: "1988",
+    basePrice: 180,
+    description: "A classic Sirsi cinema hall, renovated in 2020 with digital projection and new seats while keeping its much-loved balcony and old-time charm.",
+    amenities: ["Air Conditioning", "Digital Projection", "Snack Bar", "Two-Wheeler Parking"],
+    seatingTypes: ["Balcony", "First Class", "Second Class"],
+    imageUrl: "https://images.unsplash.com/photo-1524712245354-2c4e5e7121c0",
+    status: "active"
+  },
+  {
+    id: "6",
+    name: "Sahyadri Multiplex",
+    location: "Dandeli, Uttara Kannada",
+    screens: "4",
+    capacity: "800",
+    established: "2016",
+    basePrice: 200,
+    description: "A four-screen multiplex at the edge of the Western Ghats, popular with weekend visitors to Dandeli, with a food court and a large car park.",
+    amenities: ["Air Conditioning", "Dolby Atmos", "Food Court", "Parking", "Wheelchair Access"],
+    seatingTypes: ["Recliner", "Gold", "Silver"],
+    imageUrl: "https://images.unsplash.com/photo-1598899134739-24c46f58b8c0",
+    status: "active"
   }
 ];
 
-const seedShowtimes = [
-  // Interstellar showtimes
-  { id: "st1", movieId: "1", theaterId: "1", date: "2024-01-20", time: "10:00 AM", price: "₹350", screen: "Screen 1", availableSeats: 150 },
-  { id: "st2", movieId: "1", theaterId: "1", date: "2024-01-20", time: "2:30 PM", price: "₹350", screen: "Screen 1", availableSeats: 150 },
-  { id: "st3", movieId: "1", theaterId: "1", date: "2024-01-20", time: "6:00 PM", price: "₹450", screen: "Screen 1", availableSeats: 150 },
-  { id: "st4", movieId: "1", theaterId: "2", date: "2024-01-20", time: "11:00 AM", price: "₹300", screen: "Screen 1", availableSeats: 200 },
-  
-  // Inception showtimes
-  { id: "st5", movieId: "2", theaterId: "1", date: "2024-01-20", time: "11:30 AM", price: "₹400", screen: "Screen 2", availableSeats: 180 },
-  { id: "st6", movieId: "2", theaterId: "1", date: "2024-01-20", time: "4:00 PM", price: "₹400", screen: "Screen 2", availableSeats: 180 },
-  { id: "st7", movieId: "2", theaterId: "2", date: "2024-01-20", time: "3:00 PM", price: "₹350", screen: "Screen 2", availableSeats: 200 },
-  
-  // The Dark Knight showtimes
-  { id: "st8", movieId: "3", theaterId: "1", date: "2024-01-20", time: "1:00 PM", price: "₹350", screen: "Screen 3", availableSeats: 160 },
-  { id: "st9", movieId: "3", theaterId: "2", date: "2024-01-20", time: "7:30 PM", price: "₹400", screen: "Screen 1", availableSeats: 200 },
-  
-  // Pulp Fiction showtimes
-  { id: "st10", movieId: "4", theaterId: "1", date: "2024-01-20", time: "9:00 PM", price: "₹300", screen: "Screen 4", availableSeats: 140 },
-  { id: "st11", movieId: "4", theaterId: "2", date: "2024-01-20", time: "5:30 PM", price: "₹280", screen: "Screen 3", availableSeats: 180 },
-  
-  // Dune showtimes
-  { id: "st12", movieId: "5", theaterId: "1", date: "2024-01-20", time: "12:30 PM", price: "₹450", screen: "Screen 5", availableSeats: 160 },
-  { id: "st13", movieId: "5", theaterId: "2", date: "2024-01-20", time: "8:15 PM", price: "₹420", screen: "Screen 4", availableSeats: 190 },
-  
-  // The Matrix showtimes
-  { id: "st14", movieId: "6", theaterId: "1", date: "2024-01-20", time: "3:15 PM", price: "₹350", screen: "Screen 6", availableSeats: 170 },
-  { id: "st15", movieId: "6", theaterId: "2", date: "2024-01-20", time: "10:45 PM", price: "₹320", screen: "Screen 5", availableSeats: 150 },
-  
-  // Blade Runner showtimes
-  { id: "st16", movieId: "7", theaterId: "1", date: "2024-01-20", time: "5:45 PM", price: "₹300", screen: "Screen 7", availableSeats: 130 },
-  { id: "st17", movieId: "7", theaterId: "2", date: "2024-01-20", time: "1:15 PM", price: "₹280", screen: "Screen 6", availableSeats: 160 },
-  
-  // Avatar showtimes
-  { id: "st18", movieId: "8", theaterId: "1", date: "2024-01-20", time: "7:00 PM", price: "₹500", screen: "Screen 8", availableSeats: 120 },
-  { id: "st19", movieId: "8", theaterId: "2", date: "2024-01-20", time: "4:30 PM", price: "₹480", screen: "Screen 7", availableSeats: 140 },
-  
-  // The Godfather showtimes
-  { id: "st20", movieId: "9", theaterId: "1", date: "2024-01-20", time: "8:30 PM", price: "₹350", screen: "Screen 2", availableSeats: 180 },
-  { id: "st21", movieId: "9", theaterId: "2", date: "2024-01-20", time: "2:45 PM", price: "₹330", screen: "Screen 8", availableSeats: 170 },
-  
-  // Goodfellas showtimes
-  { id: "st22", movieId: "10", theaterId: "1", date: "2024-01-20", time: "10:15 PM", price: "₹300", screen: "Screen 3", availableSeats: 160 },
-  { id: "st23", movieId: "10", theaterId: "2", date: "2024-01-20", time: "6:15 PM", price: "₹290", screen: "Screen 2", availableSeats: 200 },
-  
-  // The Shawshank Redemption showtimes
-  { id: "st24", movieId: "11", theaterId: "1", date: "2024-01-20", time: "9:45 AM", price: "₹350", screen: "Screen 4", availableSeats: 140 },
-  { id: "st25", movieId: "11", theaterId: "2", date: "2024-01-20", time: "12:00 PM", price: "₹320", screen: "Screen 1", availableSeats: 200 },
-  
-  // Forrest Gump showtimes
-  { id: "st26", movieId: "12", theaterId: "1", date: "2024-01-20", time: "11:15 PM", price: "₹350", screen: "Screen 5", availableSeats: 160 },
-  { id: "st27", movieId: "12", theaterId: "2", date: "2024-01-20", time: "9:30 AM", price: "₹320", screen: "Screen 3", availableSeats: 180 }
-];
-
-module.exports = { seedMovies, seedTheaters, seedShowtimes };
+module.exports = { seedMovies, seedTheaters };

@@ -2,10 +2,10 @@ import React, { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Search } from "lucide-react";
-import { Link } from "react-router-dom";
 import MovieCard from "@/components/movies/MovieCard";
-import { moviesAPI } from "@/utils/api";
+import { flattenPages, useGenres, useMoviePages } from "@/hooks/queries";
 import { Loader2 } from "lucide-react";
+import type { MovieQuery } from "@/types/api.generated";
 // Available filters
 const filters = [
   { name: "Now Showing", value: "active" },
@@ -13,80 +13,35 @@ const filters = [
   { name: "Top Rated", value: "top_rated" }
 ];
 
-// Interface for Movie type
-interface Movie {
-  _id: string;
-  title: string;
-  posterUrl: string;
-  backdropUrl: string;
-  duration: string;
-  genre: string[];
-  releaseDate: string;
-  status: string;
-  description: string;
-  price: string;
-  director: string;
-  cast: string[];
-  rating: number;
-  trailer: string;
-}
-
 const Movies: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeGenre, setActiveGenre] = useState("All");
   const [activeFilter, setActiveFilter] = useState("active");
-  const [movies, setMovies] = useState<Movie[]>([]);
-  const [genres, setGenres] = useState<string[]>(["All"]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  
-  // Fetch movies and genres from API
+
+  // Search runs on the server (so it covers every page), 300 ms after typing stops.
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
-    const fetchMovies = async () => {
-      try {
-        setLoading(true);
-        const params: any = {};
-        
-        if (activeFilter && activeFilter !== "top_rated") {
-          params.status = activeFilter;
-        }
-        
-        if (activeGenre !== "All") {
-          params.genre = activeGenre;
-        }
-        
-        const moviesData = await moviesAPI.getAll(params);
-        setMovies(moviesData);
-        setError("");
-      } catch (err) {
-        console.error("Error fetching movies:", err);
-        setError("Failed to load movies. Please try again later.");
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    fetchMovies();
-  }, [activeFilter, activeGenre]);
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  const params: MovieQuery = {};
+  if (activeFilter === "top_rated") params.sort = "rating";
+  else if (activeFilter === "active" || activeFilter === "upcoming") params.status = activeFilter;
+  if (activeGenre !== "All") params.genre = activeGenre;
+  if (debouncedSearch) params.search = debouncedSearch;
+
+  const moviesQuery = useMoviePages(params);
+  const { items: movies, total } = flattenPages(moviesQuery.data);
+  const hasMore = Boolean(moviesQuery.hasNextPage);
+  const loading = moviesQuery.isPending;
+  const loadingMore = moviesQuery.isFetchingNextPage;
+  const loadMore = () => moviesQuery.fetchNextPage();
+  const error = moviesQuery.isError ? "Failed to load movies. Please try again later." : "";
+  const genres = useGenres().data ?? ["All"];
   
-  // Fetch genres
-  useEffect(() => {
-    const fetchGenres = async () => {
-      try {
-        const genresData = await moviesAPI.getGenres();
-        setGenres(genresData);
-      } catch (err) {
-        console.error("Error fetching genres:", err);
-      }
-    };
-    
-    fetchGenres();
-  }, []);
   
-  // Filter movies based on search query
-  const filteredMovies = movies.filter(movie => {
-    return movie.title.toLowerCase().includes(searchQuery.toLowerCase());
-  });
+  const filteredMovies = movies;
 
   return (
     <div className="max-w-6xl mx-auto py-8">
@@ -95,7 +50,7 @@ const Movies: React.FC = () => {
       
       <div className="flex flex-col md:flex-row justify-between gap-4 mb-8">
         <div className="relative w-full md:w-96">
-          <Search className="absolute left-3 top-2.5 h-5 w-5 text-gray-500" />
+          <Search className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
           <Input 
             placeholder="Search movies..."
             className="pl-10"
@@ -140,7 +95,7 @@ const Movies: React.FC = () => {
       
       {loading ? (
         <div className="flex justify-center items-center py-20">
-          <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary" />
+          <Loader2 className="h-10 w-10 animate-spin text-filmflex-primary-text" />
           <span className="ml-2 text-white">Loading movies...</span>
         </div>
       ) : error ? (
@@ -149,21 +104,31 @@ const Movies: React.FC = () => {
           <p className="text-gray-400">{error}</p>
         </div>
       ) : filteredMovies.length > 0 ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
           {filteredMovies.map((movie) => (
-            <Link key={movie._id} to={`/movies/${movie._id}`} className="block">
-              <MovieCard 
+            // MovieCard links to the movie itself; wrapping it in another link would nest <a> elements.
+            <MovieCard
+                key={movie._id}
                 id={movie._id}
                 title={movie.title}
                 posterUrl={movie.posterUrl}
                 releaseDate={movie.releaseDate}
                 duration={movie.duration}
-                genre={Array.isArray(movie.genre) ? movie.genre[0] : movie.genre}
+                genre={movie.genre[0] ?? ""}
                 price={movie.price}
               />
-            </Link>
           ))}
-        </div>
+          </div>
+          {hasMore && (
+            <div className="mt-8 flex flex-col items-center gap-2">
+              <p className="text-sm text-gray-400">Showing {movies.length} of {total} movies</p>
+              <Button variant="outline" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading...</> : "Load more"}
+              </Button>
+            </div>
+          )}
+        </>
       ) : (
         <div className="bg-filmflex-dark/60 rounded-lg p-8 border border-white/10 text-center">
           <h3 className="text-xl font-medium text-white mb-2">No movies found</h3>

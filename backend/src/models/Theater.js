@@ -24,6 +24,8 @@ const theaterSchema = new mongoose.Schema(
     distance: { type: String, default: '' },
     established: { type: String, default: '' },
     seatingTypes: { type: [String], default: [] },
+    // Standard ticket price (INR) used by the automatic schedule; matinee, evening and weekend prices derive from it.
+    basePrice: { type: Number, min: 0, max: 100000, default: 250 },
   },
   { timestamps: true }
 );

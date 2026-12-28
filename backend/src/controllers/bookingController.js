@@ -1,5 +1,7 @@
 const bookingService = require('../services/bookingService');
 const ApiError = require('../utils/ApiError');
+const Booking = require('../models/Booking');
+const { sendPage } = require('../utils/paginate');
 
 /** The caller: a logged-in user, or a guest identified by X-Guest-Token. */
 function actor(req) {
@@ -10,7 +12,13 @@ function actor(req) {
 }
 
 async function listMine(req, res) {
-  res.json(await bookingService.listForUser(req.user));
+  await sendPage(req, res, {
+    model: Booking,
+    filter: bookingService.paidBookingsFilter(req.user),
+    query: bookingService.listForUserQuery(req.user),
+    defaultLimit: 50,
+    maxLimit: 100,
+  });
 }
 
 async function quote(req, res) {

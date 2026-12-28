@@ -3,7 +3,6 @@ import React from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@/lib/zodResolver";
-import { toast } from "sonner";
 
 import {
   Form,
@@ -28,6 +27,7 @@ const theaterSchema = z.object({
   location: z.string().min(1, "Location is required"),
   screens: z.string().min(1, "Number of screens is required"),
   capacity: z.string().min(1, "Seating capacity is required"),
+  basePrice: z.string().regex(/^\d{1,6}$/, "Enter a price in rupees, e.g. 250"),
   status: z.enum(["active", "maintenance", "closed"]),
   description: z.string().optional(),
   amenities: z.array(z.string()).optional(),
@@ -53,6 +53,7 @@ const TheaterForm: React.FC<TheaterFormProps> = ({
       location: "",
       screens: "",
       capacity: "",
+      basePrice: "250",
       status: "active",
       description: "",
       amenities: [],
@@ -60,15 +61,8 @@ const TheaterForm: React.FC<TheaterFormProps> = ({
     },
   });
 
-  const handleSubmit = async (data: TheaterFormData) => {
-    try {
-      await onSubmit(data);
-      toast.success("Theater saved successfully!");
-    } catch (error) {
-      console.error("Error saving theater:", error);
-      toast.error("Failed to save theater");
-    }
-  };
+  // The page reports success or the server's error.
+  const handleSubmit = (data: TheaterFormData) => onSubmit(data);
 
   return (
     <Form {...form}>
@@ -125,6 +119,23 @@ const TheaterForm: React.FC<TheaterFormProps> = ({
                 <FormControl>
                   <Input type="number" min="1" {...field} />
                 </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="basePrice"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Standard Ticket Price (₹)</FormLabel>
+                <FormControl>
+                  <Input type="number" min="0" step="10" {...field} />
+                </FormControl>
+                <p className="text-xs text-gray-400">
+                  Used for automatic shows: 20% less before noon, 20% more from 5 PM, ₹50 more Fri-Sun.
+                </p>
                 <FormMessage />
               </FormItem>
             )}

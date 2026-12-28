@@ -15,6 +15,7 @@ const paymentsCtl = require('../controllers/paymentController');
 const home = require('../controllers/homeController');
 const admin = require('../controllers/adminController');
 const settings = require('../controllers/settingsController');
+const catalogSync = require('../controllers/catalogSyncController');
 
 const idParams = validate({ params: v.idParams });
 
@@ -23,6 +24,8 @@ const usersRouter = express.Router();
 usersRouter.post('/', authLimiter, validate({ body: v.register }), users.register);
 usersRouter.post('/login', authLimiter, validate({ body: v.login }), users.login);
 usersRouter.post('/admin/login', authLimiter, validate({ body: v.login }), users.adminLogin);
+usersRouter.get('/session', protect, users.getSession);
+usersRouter.post('/logout', users.logout);
 usersRouter.get('/profile', protect, users.getProfile);
 usersRouter.put('/profile', protect, validate({ body: v.updateProfile }), users.updateProfile);
 usersRouter.put('/profile/password', protect, authLimiter, validate({ body: v.changePassword }), users.changePassword);
@@ -68,7 +71,7 @@ showtimesRouter.post('/:id/reserve-seats', protect, idParams, validate({ body: v
 
 // ---------- /bookings ----------
 const bookingsRouter = express.Router();
-bookingsRouter.get('/', protect, bookings.listMine);
+bookingsRouter.get('/', protect, validate({ query: v.pageOnlyQuery }), bookings.listMine);
 bookingsRouter.post('/quote', optionalAuth, validate({ body: v.quoteBody }), bookings.quote);
 bookingsRouter.post('/pending', protect, validate({ body: v.createBooking }), bookings.createPending);
 bookingsRouter.post('/', protect, validate({ body: v.createBooking }), bookings.createPending);
@@ -107,6 +110,9 @@ adminRouter.get('/dashboard/daily-ticket-sales', range, admin.dailyTicketSales);
 adminRouter.get('/dashboard/movie-revenue', range, admin.movieRevenue);
 adminRouter.get('/dashboard/showtime-revenue', range, admin.showtimeRevenue);
 adminRouter.get('/dashboard/historical-revenue', admin.historicalRevenue);
+adminRouter.get('/catalog/status', catalogSync.status);
+adminRouter.post('/catalog/import-tmdb', catalogSync.importTmdb);
+adminRouter.post('/catalog/rebuild-schedule', catalogSync.rebuildSchedule);
 
 // ---------- /settings (all admin-only) ----------
 const settingsRouter = express.Router();
@@ -119,15 +125,20 @@ settingsRouter.put('/payment', validate({ body: v.paymentSettings }), settings.u
 settingsRouter.post('/reset', settings.reset);
 
 const api = express.Router();
-api.use('/users', usersRouter);
+// Per-user answers must not be stored by the browser or a proxy (no 304s of someone's session).
+const noStore = (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+};
+api.use('/users', noStore, usersRouter);
 api.use('/password', passwordRouter);
 api.use('/movies', moviesRouter);
 api.use('/theaters', theatersRouter);
 api.use('/showtimes', showtimesRouter);
-api.use('/bookings', bookingsRouter);
-api.use('/payments', paymentsRouter);
+api.use('/bookings', noStore, bookingsRouter);
+api.use('/payments', noStore, paymentsRouter);
 api.use('/home', homeRouter);
-api.use('/admin', adminRouter);
-api.use('/settings', settingsRouter);
+api.use('/admin', noStore, adminRouter);
+api.use('/settings', noStore, settingsRouter);
 
 module.exports = api;

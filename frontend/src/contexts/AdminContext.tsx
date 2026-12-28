@@ -1,5 +1,14 @@
-import React, { createContext, useState, useContext } from 'react';
+import React, { createContext, useState, useContext, useEffect } from 'react';
 import { authAPI } from '@/utils/api';
+import { queryClient } from '@/lib/query-client';
+import { qk } from '@/hooks/query-keys';
+import type { PublicUser } from '@/types/api.generated';
+
+/** Admin-only cached data (dashboard, settings, the all-showtimes list) goes with the admin session. */
+const forgetAdminData = () => {
+  queryClient.removeQueries({ queryKey: qk.admin.all });
+  queryClient.removeQueries({ queryKey: ['showtimes', 'admin'] });
+};
 
 interface AdminUser {
   id: string;
@@ -26,7 +35,7 @@ const AdminContext = createContext<AdminContextType>({
 
 export const useAdmin = () => useContext(AdminContext);
 
-const toAdmin = (data: any): AdminUser => ({
+const toAdmin = (data: PublicUser): AdminUser => ({
   id: data._id,
   name: data.name,
   email: data.email,
@@ -34,24 +43,55 @@ const toAdmin = (data: any): AdminUser => ({
   isAuthenticated: true,
 });
 
-/** An admin session exists only when the API issued an admin token. The server re-checks the role on every request. */
+/**
+ * The admin session is an HttpOnly cookie (ff_admin). The stored profile only lets the
+ * layout render at once; it is confirmed with GET /users/session, and the server
+ * re-checks the role on every request.
+ */
 const readSession = (): AdminUser | null => {
-  const token = localStorage.getItem('adminToken');
   const stored = authAPI.getCurrentAdmin();
-  return token && stored?._id && stored.role === 'admin' ? toAdmin(stored) : null;
+  return stored?._id && stored.role === 'admin' ? toAdmin(stored) : null;
 };
 
 export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(readSession);
 
+  useEffect(() => {
+    if (!readSession()) return;
+    authAPI
+      .restoreSession(true)
+      .then((data) => setAdminUser(data?.role === 'admin' ? toAdmin(data) : null))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'adminUser' || e.key === null) setAdminUser(readSession());
+    };
+    const onEnded = (e: Event) => {
+      if ((e as CustomEvent).detail?.admin) {
+        setAdminUser(null);
+        forgetAdminData();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('ff:session-ended', onEnded);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('ff:session-ended', onEnded);
+    };
+  }, []);
+
   const adminLogin = async (email: string, password: string) => {
     const data = await authAPI.adminLogin({ email, password });
+    forgetAdminData();
     setAdminUser(toAdmin(data));
   };
 
   const adminLogout = () => {
-    authAPI.adminLogout();
     setAdminUser(null);
+    forgetAdminData();
+    void authAPI.adminLogout();
   };
 
   return (

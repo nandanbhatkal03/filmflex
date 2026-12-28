@@ -10,6 +10,11 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Link } from "react-router-dom";
 import { useToast } from "@/components/ui/use-toast";
 import { profileAPI, bookingsAPI, apiErrorMessage } from "@/utils/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { flattenPages, useMyBookingPages, useProfile } from "@/hooks/queries";
+import type { Booking, Profile as ProfileData } from "@/types/api.generated";
+import { qk } from "@/hooks/query-keys";
+import { canCancel } from "@/lib/booking-rules";
 import { 
   User, 
   Mail, 
@@ -29,8 +34,13 @@ import {
 const Profile: React.FC = () => {
   const { user } = useAuth();
   const { toast } = useToast();
-  const [loading, setLoading] = useState(true);
-  const [profileData, setProfileData] = useState<any>(null);
+  const queryClient = useQueryClient();
+  const profileQuery = useProfile();
+  const profileData = profileQuery.data ?? null;
+  const loading = profileQuery.isPending;
+  // Booking history is paged by the API (newest first); "Load more" fetches the next page.
+  const bookingsQuery = useMyBookingPages();
+  const { items: bookings, total: bookingTotal } = flattenPages(bookingsQuery.data);
   const [notifications, setNotifications] = useState({
     booking: true,
     offers: true,
@@ -47,13 +57,7 @@ const Profile: React.FC = () => {
   });
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
-  // Cancellation is allowed up to 2 hours before the show (the server enforces this too)
-  const canCancel = (booking: any) =>
-    booking.status === 'confirmed' &&
-    booking.showtimeId?.startsAt &&
-    new Date(booking.showtimeId.startsAt).getTime() - Date.now() >= 2 * 60 * 60 * 1000;
-
-  const handleCancelBooking = async (booking: any) => {
+  const handleCancelBooking = async (booking: Booking) => {
     const ok = window.confirm(
       `Cancel your booking for ${booking.movieId?.title || 'this movie'} (seats ${booking.seats.join(', ')})? You'll get a full refund of ₹${booking.totalAmount}.`
     );
@@ -61,9 +65,14 @@ const Profile: React.FC = () => {
     try {
       setCancellingId(booking._id);
       const result = await bookingsAPI.cancelBooking(booking._id);
-      setBookings((prev) => prev.map((b) => (b._id === booking._id ? { ...b, status: result.booking?.status ?? 'cancelled', refund: result.booking?.refund } : b)));
+      // History, the profile's counters and seat counts all changed.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: qk.bookings.all }),
+        queryClient.invalidateQueries({ queryKey: qk.profile }),
+        queryClient.invalidateQueries({ queryKey: qk.showtimes.all }),
+      ]);
       toast({ title: 'Booking cancelled', description: result.message });
-    } catch (error: any) {
+    } catch (error) {
       toast({ title: 'Could not cancel', description: apiErrorMessage(error), variant: 'destructive' });
     } finally {
       setCancellingId(null);
@@ -76,53 +85,28 @@ const Profile: React.FC = () => {
   });
   const [isUpdating, setIsUpdating] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
-  const [bookings, setBookings] = useState<any[]>([]);
-  // Define payment methods list as an empty array to avoid undefined errors
-
-  // Fetch profile data from API
+  // Fill the form once the profile arrives.
   useEffect(() => {
-    const fetchProfileData = async () => {
-      try {
-        setLoading(true);
-        const data = await profileAPI.getProfile();
-        setProfileData(data);
-        setFormData({
-          name: data.name || '',
-          email: data.email || '',
-          phone: data.phone || '',
-          location: data.location || '',
-          dateOfBirth: data.dateOfBirth ? String(data.dateOfBirth).slice(0, 10) : ''
-        });
-        
-        // Fetch user bookings
-        try {
-          const bookingsData = await bookingsAPI.getUserBookings();
-          setBookings(bookingsData);
-        } catch (error) {
-          console.error('Error fetching bookings:', error);
-        }
-      } catch (error) {
-        console.error('Error fetching profile data:', error);
-        toast({
-          title: "Error",
-          description: "Failed to load profile data",
-          variant: "destructive",
-        });
-      } finally {
-        setLoading(false);
-      }
-    };
+    if (!profileData) return;
+    setFormData({
+      name: profileData.name || '',
+      email: profileData.email || '',
+      phone: profileData.phone || '',
+      location: profileData.location || '',
+      dateOfBirth: profileData.dateOfBirth ? String(profileData.dateOfBirth).slice(0, 10) : ''
+    });
+  }, [profileData]);
 
-    if (user) {
-      fetchProfileData();
-    }
-  }, [user, toast]);
+  useEffect(() => {
+    if (profileQuery.isError) toast({ title: "Error", description: "Failed to load profile data", variant: "destructive" });
+  }, [profileQuery.isError, toast]);
   
   // Handle profile update
   const handleProfileUpdate = async () => {
     try {
       setIsUpdating(true);
-      await profileAPI.updateProfile(formData);
+      const updated = await profileAPI.updateProfile(formData);
+      queryClient.setQueryData<ProfileData>(qk.profile, updated);
       toast({
         title: "Success",
         description: "Profile updated successfully",
@@ -204,7 +188,7 @@ const Profile: React.FC = () => {
                 <div>
                   <h3 className="text-xl font-bold">{profileData?.name || user?.name}</h3>
                   <p className="text-gray-400">{profileData?.email || user?.email}</p>
-                  <p className="text-sm text-filmflex-primary mt-1">{profileData?.membershipType || "Regular"} Member</p>
+                  <p className="text-sm text-filmflex-primary-text mt-1">{profileData?.membershipType || "Regular"} Member</p>
                 </div>
                 <Link to="/logout" className="w-full">
                   <Button variant="outline" className="w-full">
@@ -233,7 +217,7 @@ const Profile: React.FC = () => {
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-gray-400">Loyalty Points</span>
-                  <span className="font-semibold text-filmflex-primary">{profileData?.loyaltyPoints || 0}</span>
+                  <span className="font-semibold text-filmflex-primary-text">{profileData?.loyaltyPoints || 0}</span>
                 </div>
               </div>
             </CardContent>
@@ -252,7 +236,7 @@ const Profile: React.FC = () => {
               <Card className="border-white/10 bg-filmflex-dark">
                 <CardHeader>
                   <CardTitle className="flex items-center space-x-2">
-                    <Ticket className="h-5 w-5 text-filmflex-primary" />
+                    <Ticket className="h-5 w-5 text-filmflex-primary-text" />
                     <span>Booking History</span>
                   </CardTitle>
                 </CardHeader>
@@ -270,14 +254,14 @@ const Profile: React.FC = () => {
                                   ? new Date(`${booking.showtimeId.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
                                   : ''} • {booking.showtimeId?.time}
                               </p>
-                              <p className="text-sm text-filmflex-primary">Seats: {booking.seats.join(', ')}</p>
+                              <p className="text-sm text-filmflex-primary-text">Seats: {booking.seats.join(', ')}</p>
                             </div>
                             <div className="text-right">
                               <p className="font-semibold flex items-center">
                                 <IndianRupee className="h-4 w-4 mr-1" />
                                 {booking.totalAmount}
                               </p>
-                              <span className={`text-xs ${booking.status === 'confirmed' ? 'bg-green-500/20 text-green-500' : booking.status === 'cancelled' ? 'bg-red-500/20 text-red-500' : 'bg-yellow-500/20 text-yellow-500'} px-2 py-1 rounded`}>
+                              <span className={`text-xs ${booking.status === 'confirmed' ? 'bg-green-500/20 text-green-400' : booking.status === 'cancelled' ? 'bg-red-500/20 text-red-300' : 'bg-yellow-500/20 text-yellow-300'} px-2 py-1 rounded`}>
                                 {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
                               </span>
                               {booking.refund?.status && (
@@ -288,7 +272,7 @@ const Profile: React.FC = () => {
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-white/5">
-                            <Link to={`/confirmation/${booking.confirmationCode}`} className="text-sm text-filmflex-primary hover:underline">
+                            <Link to={`/confirmation/${booking.confirmationCode}`} className="text-sm text-filmflex-primary-text underline underline-offset-2 hover:decoration-2">
                               View ticket ({booking.confirmationCode})
                             </Link>
                             {canCancel(booking) && (
@@ -302,8 +286,8 @@ const Profile: React.FC = () => {
                                 {cancellingId === booking._id ? 'Cancelling...' : 'Cancel booking'}
                               </Button>
                             )}
-                            {booking.status === 'confirmed' && !canCancel(booking) && new Date(booking.showtimeId?.startsAt) > new Date() && (
-                              <span className="ml-auto text-xs text-gray-500">Cancellation closes 2 hours before the show</span>
+                            {booking.status === 'confirmed' && !canCancel(booking) && booking.showtimeId && new Date(booking.showtimeId.startsAt) > new Date() && (
+                              <span className="ml-auto text-xs text-gray-400">Cancellation closes 2 hours before the show</span>
                             )}
                           </div>
                         </div>
@@ -318,6 +302,14 @@ const Profile: React.FC = () => {
                         </Link>
                       </div>
                     )}
+                    {bookingsQuery.hasNextPage && (
+                      <div className="flex items-center justify-between text-sm text-gray-400">
+                        <span>Showing {bookings.length} of {bookingTotal} bookings</span>
+                        <Button variant="outline" size="sm" onClick={() => bookingsQuery.fetchNextPage()} disabled={bookingsQuery.isFetchingNextPage}>
+                          {bookingsQuery.isFetchingNextPage ? 'Loading...' : 'Load more'}
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -329,7 +321,7 @@ const Profile: React.FC = () => {
                 <Card className="border-white/10 bg-filmflex-dark">
                   <CardHeader>
                     <div className="flex items-center space-x-2">
-                      <User className="h-5 w-5 text-filmflex-primary" />
+                      <User className="h-5 w-5 text-filmflex-primary-text" />
                       <CardTitle>Personal Information</CardTitle>
                     </div>
                   </CardHeader>
@@ -338,7 +330,7 @@ const Profile: React.FC = () => {
                       <div className="space-y-2">
                         <Label htmlFor="name">Full Name</Label>
                         <div className="relative">
-                          <User className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-500" />
+                          <User className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                           <Input 
                             id="name" 
                             value={formData.name}
@@ -351,7 +343,7 @@ const Profile: React.FC = () => {
                       <div className="space-y-2">
                         <Label htmlFor="email">Email</Label>
                         <div className="relative">
-                          <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-500" />
+                          <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                           <Input 
                             id="email" 
                             value={formData.email}
@@ -364,7 +356,7 @@ const Profile: React.FC = () => {
                       <div className="space-y-2">
                         <Label htmlFor="phone">Phone Number</Label>
                         <div className="relative">
-                          <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-500" />
+                          <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                           <Input 
                             id="phone" 
                             value={formData.phone}
@@ -378,7 +370,7 @@ const Profile: React.FC = () => {
                       <div className="space-y-2">
                         <Label htmlFor="location">Location</Label>
                         <div className="relative">
-                          <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-500" />
+                          <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                           <Input 
                             id="location" 
                             value={formData.location}
@@ -390,9 +382,9 @@ const Profile: React.FC = () => {
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="dateOfBirth">Date of Birth <span className="text-gray-500">(optional)</span></Label>
+                        <Label htmlFor="dateOfBirth">Date of Birth <span className="text-gray-400">(optional)</span></Label>
                         <div className="relative">
-                          <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-500" />
+                          <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                           <Input
                             id="dateOfBirth"
                             type="date"
@@ -402,7 +394,7 @@ const Profile: React.FC = () => {
                             className="pl-10 bg-filmflex-secondary/50"
                           />
                         </div>
-                        <p className="text-xs text-gray-500">Used only for anonymous audience statistics.</p>
+                        <p className="text-xs text-gray-400">Used only for anonymous audience statistics.</p>
                       </div>
                     </div>
                     
@@ -420,7 +412,7 @@ const Profile: React.FC = () => {
                 <Card className="border-white/10 bg-filmflex-dark">
                   <CardHeader>
                     <div className="flex items-center space-x-2">
-                      <Bell className="h-5 w-5 text-filmflex-primary" />
+                      <Bell className="h-5 w-5 text-filmflex-primary-text" />
                       <CardTitle>Notification Settings</CardTitle>
                     </div>
                   </CardHeader>
@@ -474,7 +466,7 @@ const Profile: React.FC = () => {
                 <Card className="border-white/10 bg-filmflex-dark">
                   <CardHeader>
                     <div className="flex items-center space-x-2">
-                      <CreditCard className="h-5 w-5 text-filmflex-primary" />
+                      <CreditCard className="h-5 w-5 text-filmflex-primary-text" />
                       <CardTitle>Payment Methods</CardTitle>
                     </div>
                   </CardHeader>
@@ -490,7 +482,7 @@ const Profile: React.FC = () => {
                 <Card className="border-white/10 bg-filmflex-dark">
                   <CardHeader>
                     <div className="flex items-center space-x-2">
-                      <Shield className="h-5 w-5 text-filmflex-primary" />
+                      <Shield className="h-5 w-5 text-filmflex-primary-text" />
                       <CardTitle>Privacy & Security</CardTitle>
                     </div>
                   </CardHeader>

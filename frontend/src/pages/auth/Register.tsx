@@ -16,7 +16,7 @@ import { zodResolver } from "@/lib/zodResolver";
 import { z } from "zod";
 import AuthLayout from "@/components/auth/AuthLayout";
 import { useToast } from "@/hooks/use-toast";
-import { authAPI } from "@/utils/api";
+import { authAPI, apiErrorMessage } from "@/utils/api";
 import { Loader2 } from "lucide-react";
 
 const registerSchema = z.object({
@@ -48,18 +48,8 @@ const Register: React.FC = () => {
   const onSubmit = async (values: RegisterValues) => {
     try {
       setIsLoading(true);
-      // Remove confirmPassword before sending to API
-      const { confirmPassword, ...userData } = values;
-      
-      // Ensure userData has all required properties
-      const userDataToSend = {
-        name: userData.name,
-        email: userData.email,
-        password: userData.password
-      };
-      
-      // Call the register API
-      await authAPI.register(userDataToSend);
+      // confirmPassword is only checked here, not sent.
+      await authAPI.register({ name: values.name, email: values.email, password: values.password });
       
       toast({
         title: "Registration successful",
@@ -68,11 +58,11 @@ const Register: React.FC = () => {
       
       // Redirect to login page
       navigate('/login');
-    } catch (error: any) {
+    } catch (error) {
       console.error('Registration error:', error);
       toast({
         title: "Registration failed",
-        description: error.response?.data?.message || "Something went wrong. Please try again.",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     } finally {
@@ -181,7 +171,7 @@ const Register: React.FC = () => {
       <div className="mt-6 text-center">
         <p className="text-gray-400">
           Already have an account?{" "}
-          <Link to="/login" className="text-filmflex-primary hover:underline">
+          <Link to="/login" className="text-filmflex-primary-text underline underline-offset-2 hover:decoration-2">
             Sign in
           </Link>
         </p>
